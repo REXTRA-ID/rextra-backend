@@ -54,6 +54,7 @@ func Migrate(db *gorm.DB) error {
 		&entity.TokenBundlePackage{},
 		&entity.TokenLedger{},
 		&entity.TokenWallet{},
+		&entity.Voucher{},
 		&entity.TopupTransaction{},
 		&entity.CustomPricingTier{},
 		&entity.CustomPricingConfig{},

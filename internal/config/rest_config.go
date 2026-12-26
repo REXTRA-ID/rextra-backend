@@ -28,6 +28,7 @@ import (
 	tokenRepo "rextra-backend/internal/modules/token/repository"
 	"rextra-backend/internal/modules/transaction_history"
 	"rextra-backend/internal/modules/user"
+	"rextra-backend/internal/modules/voucher"
 	"rextra-backend/internal/modules/user_entitlement"
 	"rextra-backend/internal/pkg/cache"
 	mailer "rextra-backend/internal/pkg/email"
@@ -71,6 +72,7 @@ func NewRest() RestConfig {
 	// 3. Initialize Settings & Promo
 	pengaturan.InitModule(server, db, middleware)
 	promo.InitModule(server, db, middleware)
+	voucher.InitModule(server, db, middleware)
 
 	// 4. Initialize Core Business Modules
 	membership.InitModule(server, db, middleware)
