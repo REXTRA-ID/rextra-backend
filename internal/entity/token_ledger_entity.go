@@ -46,9 +46,14 @@ func (m *TokenLedgerMetadata) Scan(value any) error {
 	return json.Unmarshal(bytes, &m)
 }
 
-// Value implements driver.Valuer
+// Value implements driver.Valuer. It returns a string, not []byte: with the
+// simple protocol (db/database.go) []byte is sent as bytea and jsonb rejects it.
 func (m TokenLedgerMetadata) Value() (driver.Value, error) {
-	return json.Marshal(m)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
 }
 
 type TokenLedger struct {
