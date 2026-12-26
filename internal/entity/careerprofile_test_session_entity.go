@@ -28,6 +28,7 @@ type CareerProfileTestSession struct {
 	CompletedAt          *time.Time `json:"completed_at" gorm:"type:timestamptz"`
 	RiasecCompletedAt    *time.Time `json:"riasec_completed_at" gorm:"type:timestamptz"`
 	IkigaiCompletedAt    *time.Time `json:"ikigai_completed_at" gorm:"type:timestamptz"`
+	IkigaiUnlockedAt     *time.Time `json:"ikigai_unlocked_at" gorm:"type:timestamptz"`
 	AlgorithmVersion     *string    `json:"algorithm_version" gorm:"size:50"`
 	QuestionSetVersion   *string    `json:"question_set_version" gorm:"size:50"`
 
