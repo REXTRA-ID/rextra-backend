@@ -109,6 +109,9 @@ func Migrate(db *gorm.DB) error {
 		&entity.ActionCategory{},
 		&entity.Entitlement{},
 		&entity.DurationAccessMapping{},
+
+		// Jelajah Profesi Level 6 (User Relations)
+		&entity.UserFavoriteProfession{},
 	); err != nil {
 		return err
 	}

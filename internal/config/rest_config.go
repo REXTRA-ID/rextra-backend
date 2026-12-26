@@ -12,10 +12,13 @@ import (
 	"rextra-backend/internal/modules/checkout"
 	"rextra-backend/internal/modules/entitlement"
 	"rextra-backend/internal/modules/feature"
+	jelajahprofesi "rextra-backend/internal/modules/jelajah_profesi"
+	kenalidiri "rextra-backend/internal/modules/kenali_diri"
 	"rextra-backend/internal/modules/membership"
 	membershipRepository "rextra-backend/internal/modules/membership/repository"
 	"rextra-backend/internal/modules/payment"
 	"rextra-backend/internal/modules/pengaturan"
+	"rextra-backend/internal/modules/persona"
 	"rextra-backend/internal/modules/poin"
 	"rextra-backend/internal/modules/promo"
 	promoRepo "rextra-backend/internal/modules/promo/repository"
@@ -26,7 +29,9 @@ import (
 	"rextra-backend/internal/modules/transaction_history"
 	"rextra-backend/internal/modules/user"
 	"rextra-backend/internal/modules/user_entitlement"
+	"rextra-backend/internal/pkg/cache"
 	mailer "rextra-backend/internal/pkg/email"
+	"rextra-backend/internal/pkg/export"
 	"rextra-backend/internal/pkg/tripay"
 
 	"log"
@@ -86,6 +91,13 @@ func NewRest() RestConfig {
 	checkout.InitModule(server, db, middleware, &tripayClient)
 	transaction_history.InitModule(server, db, middleware)
 	user_entitlement.InitModule(server, db, middleware)
+
+	// 6. Career modules: persona, Kenali Diri, Jelajah Profesi
+	cacheService := cache.New()
+	var exportService export.ExportService = export.New()
+	persona.InitModule(server, db, middleware)
+	kenalidiri.InitModule(server, db, middleware, cacheService, exportService)
+	jelajahprofesi.InitModule(server, db, middleware)
 
 	return RestConfig{
 		server: server,
