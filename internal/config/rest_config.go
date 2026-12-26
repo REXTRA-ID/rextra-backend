@@ -29,6 +29,7 @@ import (
 	"rextra-backend/internal/modules/transaction_history"
 	"rextra-backend/internal/modules/user"
 	"rextra-backend/internal/modules/voucher"
+	careerprofile "rextra-backend/internal/modules/career_profile"
 	"rextra-backend/internal/modules/user_entitlement"
 	"rextra-backend/internal/pkg/cache"
 	mailer "rextra-backend/internal/pkg/email"
@@ -73,6 +74,7 @@ func NewRest() RestConfig {
 	pengaturan.InitModule(server, db, middleware)
 	promo.InitModule(server, db, middleware)
 	voucher.InitModule(server, db, middleware)
+	careerprofile.InitModule(server, db, middleware)
 
 	// 4. Initialize Core Business Modules
 	membership.InitModule(server, db, middleware)
