@@ -34,18 +34,22 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 
 		idToken, err := myjwt.GetPayloadInsideToken(authHeader)
 		if err != nil {
-			if err.Error() == "token expired" {
-				res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken())
-				res.SendWithAbort(ctx)
-				return
-			}
+			// Expired, malformed or forged: the client must log in again either way.
+			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken())
+			res.SendWithAbort(ctx)
+			return
+		}
 
-			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.ErrGeneral)
+		// Email-link tokens (verify, reset password) must not work as login tokens.
+		// Access tokens issued before the purpose claim existed have none; still accept those.
+		if purpose := idToken[myjwt.ClaimPurpose]; purpose != "" && purpose != myjwt.PurposeAccess {
+			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken())
 			res.SendWithAbort(ctx)
 			return
 		}
 
 		ctx.Set("token", authHeader)
+		ctx.Request = ctx.Request.WithContext(myjwt.ContextWithToken(ctx.Request.Context(), authHeader))
 		ctx.Set("payload", idToken)
 		ctx.Set("user_id", idToken["user_id"])
 		ctx.Set("email", idToken["email"])

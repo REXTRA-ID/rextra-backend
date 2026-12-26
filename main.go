@@ -7,6 +7,7 @@ import (
 	"rextra-backend/db/migrations"
 	seeders "rextra-backend/db/seeder"
 	"rextra-backend/internal/config"
+	myjwt "rextra-backend/internal/pkg/jwt"
 	mylog "rextra-backend/internal/pkg/logger"
 
 	"github.com/joho/godotenv"
@@ -16,6 +17,10 @@ const ENV_FILE = ".env.dev"
 
 func main() {
 	_ = godotenv.Load(ENV_FILE)
+
+	if err := myjwt.CheckConfig(); err != nil {
+		panic(err)
+	}
 
 	// Jika dipanggil dengan flag (CLI mode)
 	if len(os.Args) > 1 {

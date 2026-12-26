@@ -4,7 +4,6 @@ import (
 	dto_request "rextra-backend/internal/dto/request"
 	"rextra-backend/internal/modules/auth/service"
 	myerror "rextra-backend/internal/pkg/error"
-	myjwt "rextra-backend/internal/pkg/jwt"
 	"rextra-backend/internal/pkg/response"
 	"rextra-backend/internal/utils"
 
@@ -116,19 +115,7 @@ func (c *authController) ChangePassword(ctx *gin.Context) {
 		return
 	}
 
-	token := ctx.Query("token")
-	if token == "" {
-		response.NewFailed("failed change password", myerror.ErrBodyRequest).Send(ctx)
-		return
-	}
-
-	claims, err := myjwt.GetPayloadInsideToken(token)
-	if err != nil {
-		response.NewFailed("failed change password", err).Send(ctx)
-		return
-	}
-
-	req.Email = claims["email"]
+	req.Token = ctx.Query("token")
 	if err := c.authService.ChangePassword(ctx, req); err != nil {
 		response.NewFailed("failed change password", err).Send(ctx)
 		return

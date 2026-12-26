@@ -1,24 +1,40 @@
 package middleware
 
 import (
+	"errors"
+
 	myerror "rextra-backend/internal/pkg/error"
 	"rextra-backend/internal/pkg/response"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
-// OnlyAllow permits access when the user's role matches one of the allowed roles.
+// OnlyAllow lets the request through only if the user's role is one of roles.
+// It must run after Authenticate. The role is read from the database, not from
+// the token, so a demoted or deleted admin loses access right away instead of
+// when the token expires.
 func (m Middleware) OnlyAllow(roles ...string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		roleValue, exists := ctx.Get("role")
-		role, ok := roleValue.(string)
-		if !exists || !ok {
-			response.NewFailed("forbidden", myerror.RoleNotAllowed()).SendWithAbort(ctx)
+		userID := ctx.GetString("user_id")
+		if userID == "" {
+			response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken()).SendWithAbort(ctx)
+			return
+		}
+
+		role, err := m.lookupRole(ctx.Request.Context(), userID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken()).SendWithAbort(ctx)
+				return
+			}
+			response.NewFailed("forbidden", myerror.DatabaseError(err)).SendWithAbort(ctx)
 			return
 		}
 
 		for _, allowed := range roles {
 			if role == allowed {
+				ctx.Set("role", role)
 				ctx.Next()
 				return
 			}

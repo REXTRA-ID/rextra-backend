@@ -30,7 +30,8 @@ type (
 	}
 
 	ChangePasswordRequest struct {
-		Email       string
-		NewPassword string `json:"new_password"`
+		// Token is the reset-password token from the ?token= query string.
+		Token       string `json:"-"`
+		NewPassword string `json:"new_password" binding:"required,min=8,max=72"`
 	}
 )

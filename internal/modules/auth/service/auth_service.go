@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -23,6 +26,13 @@ import (
 	"firebase.google.com/go/v4/auth"
 	"gorm.io/gorm"
 )
+
+// claimPasswordPrint holds passwordFingerprint in a reset-password token.
+const claimPasswordPrint = "pwd"
+
+// SessionDuration is the lifetime of a login session (access token and its
+// refresh session). The frontend keeps its cookies for the same time.
+const SessionDuration = 7 * 24 * time.Hour
 
 type (
 	AuthService interface {
@@ -87,8 +97,9 @@ func (s *authService) Register(ctx context.Context, req dto_request.RegisterRequ
 	}
 
 	token, err := myjwt.GenerateToken(map[string]string{
-		"user_id": createResult.ID.String(),
-		"email":   createResult.Email,
+		"user_id":          createResult.ID.String(),
+		"email":            createResult.Email,
+		myjwt.ClaimPurpose: myjwt.PurposeVerifyEmail,
 	}, 24*time.Hour)
 	if err != nil {
 		return dto_response.RegisterResponse{}, err
@@ -112,7 +123,7 @@ func (s *authService) Register(ctx context.Context, req dto_request.RegisterRequ
 }
 
 func (s *authService) Verify(ctx context.Context, token string) error {
-	payloadToken, err := myjwt.GetPayloadInsideToken(token)
+	payloadToken, err := myjwt.GetPayloadForPurpose(token, myjwt.PurposeVerifyEmail)
 	if err != nil { return err }
 
 	user, err := s.userRepository.GetByEmail(ctx, nil, payloadToken["email"])
@@ -155,12 +166,14 @@ func (s *authService) ForgetPassword(ctx context.Context, req dto_request.Forget
 	if !user.IsVerified { return errors.New("user not verified") }
 
 	token, err := myjwt.GenerateToken(map[string]string{
-		"user_id": user.ID.String(),
-		"email":   user.Email,
+		"user_id":          user.ID.String(),
+		"email":            user.Email,
+		myjwt.ClaimPurpose: myjwt.PurposeResetPassword,
+		claimPasswordPrint: passwordFingerprint(user.Password),
 	}, 24*time.Hour)
 	if err != nil { return err }
 
-	token = fmt.Sprintf("%s/auth/change?token=%s", os.Getenv("APP_URL"), token)
+	token = fmt.Sprintf("%s/change-password?token=%s", os.Getenv("FE_URL"), token)
 	if err := s.mailService.MakeMail("./internal/pkg/email/template/forget_password_email.html", map[string]any{
 		"Fullname": user.Fullname,
 		"Link":     token,
@@ -168,9 +181,28 @@ func (s *authService) ForgetPassword(ctx context.Context, req dto_request.Forget
 	return nil
 }
 
+// passwordFingerprint ties a reset token to the password hash it was issued
+// for: once the password changes, every earlier reset link stops working, so a
+// link can only be used once.
+func passwordFingerprint(passwordHash string) string {
+	sum := sha256.Sum256([]byte(passwordHash))
+	return hex.EncodeToString(sum[:])[:32]
+}
+
 func (s *authService) ChangePassword(ctx context.Context, req dto_request.ChangePasswordRequest) error {
-	user, err := s.userRepository.GetByEmail(ctx, nil, req.Email)
-	if err != nil { return err }
+	payload, err := myjwt.GetPayloadForPurpose(req.Token, myjwt.PurposeResetPassword)
+	if err != nil { return myerror.InvalidToken() }
+
+	user, err := s.userRepository.GetById(ctx, nil, payload["user_id"])
+	if err != nil { return myerror.InvalidToken() }
+
+	if subtle.ConstantTimeCompare(
+		[]byte(payload[claimPasswordPrint]),
+		[]byte(passwordFingerprint(user.Password)),
+	) != 1 {
+		return myerror.InvalidToken()
+	}
+
 	hashedPassword, err := utils.HashPassword(req.NewPassword)
 	if err != nil { return err }
 	user.Password = hashedPassword
@@ -207,7 +239,8 @@ func (s *authService) Login(ctx context.Context, req dto_request.LoginRequest) (
 		"user_id": user.ID.String(),
 		"email":   user.Email,
 		"role":    string(user.Role),
-	}, 24*time.Hour)
+		myjwt.ClaimPurpose: myjwt.PurposeAccess,
+	}, SessionDuration)
 	if err != nil { 
 		log.Printf("[DEBUG] GenerateToken failed: %v\n", err)
 		return dto_response.LoginResponse{}, err 
@@ -224,7 +257,7 @@ func (s *authService) Login(ctx context.Context, req dto_request.LoginRequest) (
 	}
 
 	refreshToken, err := s.sessionRepository.Create(ctx, nil, entity.SessionToken{
-		UserID: user.ID.String(), Token: token, ExpiresAt: time.Now().Add(30 * 24 * time.Hour),
+		UserID: user.ID.String(), Token: token, ExpiresAt: time.Now().Add(SessionDuration),
 		IsActive: true, AuthProvider: "local", DeviceInfo: nil,
 	})
 	if err != nil { 
@@ -245,7 +278,11 @@ func (s *authService) GetMe(ctx context.Context, userId string) (dto_response.Ge
 func (s *authService) SendVerificationEmail(ctx context.Context, email string) error {
 	user, err := s.userRepository.GetByEmail(ctx, nil, email)
 	if err == gorm.ErrRecordNotFound || err != nil { return err }
-	token, err := myjwt.GenerateToken(map[string]string{"user_id": user.ID.String(), "email": user.Email}, 24*time.Hour)
+	token, err := myjwt.GenerateToken(map[string]string{
+		"user_id":          user.ID.String(),
+		"email":            user.Email,
+		myjwt.ClaimPurpose: myjwt.PurposeVerifyEmail,
+	}, 24*time.Hour)
 	if err != nil { return err }
 	token = fmt.Sprintf("%s/auth/verify?token=%s", os.Getenv("APP_URL"), token)
 	if err := s.mailService.MakeMail("./internal/pkg/email/template/verification_email.html", map[string]any{"Fullname": user.Fullname, "Verify": token}).Send(user.Email, "Verify Your Account").Error; err != nil { return err }
