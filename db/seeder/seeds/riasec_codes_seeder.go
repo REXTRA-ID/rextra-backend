@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"rextra-backend/internal/entity"
 	mylog "rextra-backend/internal/pkg/logger"
@@ -43,10 +44,8 @@ func SeederRiasecCodes(db *gorm.DB) error {
 		return errors.New("riasec_codes.json is empty; please provide seed data")
 	}
 
-	if err := db.Exec("TRUNCATE TABLE riasec_codes RESTART IDENTITY CASCADE;").Error; err != nil {
-		return err
-	}
-
+	// Runs on every start: upsert by id, never truncate. TRUNCATE ... CASCADE
+	// here wiped every table referencing riasec_codes (professions, results).
 	for _, seed := range seeds {
 		strengthsJSON, err := json.Marshal(seed.Strengths)
 		if err != nil {
@@ -81,7 +80,14 @@ func SeederRiasecCodes(db *gorm.DB) error {
 			InteractionStyles: datatypes.JSON(interactionJSON),
 		}
 
-		if err := db.Create(&record).Error; err != nil {
+		upsert := clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"riasec_code", "riasec_title", "riasec_description", "strengths",
+				"challenges", "strategies", "work_environments", "interaction_styles",
+			}),
+		}
+		if err := db.Clauses(upsert).Create(&record).Error; err != nil {
 			return err
 		}
 	}
