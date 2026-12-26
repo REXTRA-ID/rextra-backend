@@ -15,6 +15,10 @@ func Seeding(db *gorm.DB) error {
 		seeds.SeedPlanDurations,
 		seeds.SeedPromos,
 		seeds.SeedTokenBundles,
+		seeds.SeederRiasecCodes,
+		seeds.SeedKenaliDiriCategories,
+		seeds.SeedProfessionMainCategory,
+		seeds.SeedProfessionSubCategory,
 	}
 
 	fmt.Println(mylog.ColorizeInfo("\n=========== Start Seeding ==========="))

@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"rextra-backend/internal/entity"
 	mylog "rextra-backend/internal/pkg/logger"
@@ -40,32 +41,7 @@ func SeederKenaliDiri(db *gorm.DB) error {
 		}
 		userID := user.ID
 
-		categories := []entity.KenaliDiriCategory{
-			{
-				ID:              1,
-				CategoryCode:    "RIASEC",
-				CategoryName:    "Tes RIASEC",
-				Description:     ptrString("Tes minat RIASEC"),
-				DetailTableName: "careerprofile_test_sessions",
-				IsActive:        true,
-			},
-			{
-				ID:              2,
-				CategoryCode:    "IKIGAI",
-				CategoryName:    "Tes IKIGAI",
-				Description:     ptrString("Tes ikigai lanjutan"),
-				DetailTableName: "careerprofile_test_sessions",
-				IsActive:        true,
-			},
-			{
-				ID:              3,
-				CategoryCode:    "CAREER_PROFILE",
-				CategoryName:    "Tes Profil Karier",
-				Description:     ptrString("Tes profil karier lengkap"),
-				DetailTableName: "careerprofile_test_sessions",
-				IsActive:        true,
-			},
-		}
+		categories := kenaliDiriCategories()
 		for _, c := range categories {
 			if err := tx.Create(&c).Error; err != nil {
 				return err
@@ -93,10 +69,10 @@ func SeederKenaliDiri(db *gorm.DB) error {
 		sessionID := session.ID
 		setAtTime := mustTime("2024-01-02T10:30:00Z")
 		userProfile := entity.UserCareerProfile{
-			UserID:          userID,
-			TestSessionID:   sessionID,
-			IsActive:        true,
-			ActivatedAt:     setAtTime,
+			UserID:        userID,
+			TestSessionID: sessionID,
+			IsActive:      true,
+			ActivatedAt:   setAtTime,
 		}
 		if err := tx.Create(&userProfile).Error; err != nil {
 			return err
@@ -265,4 +241,44 @@ func mustJSON(v interface{}) datatypes.JSON {
 		panic(err)
 	}
 	return datatypes.JSON(b)
+}
+
+func kenaliDiriCategories() []entity.KenaliDiriCategory {
+	return []entity.KenaliDiriCategory{
+		{
+			ID:              1,
+			CategoryCode:    "RIASEC",
+			CategoryName:    "Tes RIASEC",
+			Description:     ptrString("Tes minat RIASEC"),
+			DetailTableName: "careerprofile_test_sessions",
+			IsActive:        true,
+		},
+		{
+			ID:              2,
+			CategoryCode:    "IKIGAI",
+			CategoryName:    "Tes IKIGAI",
+			Description:     ptrString("Tes ikigai lanjutan"),
+			DetailTableName: "careerprofile_test_sessions",
+			IsActive:        true,
+		},
+		{
+			ID:              3,
+			CategoryCode:    "CAREER_PROFILE",
+			CategoryName:    "Tes Profil Karier",
+			Description:     ptrString("Tes profil karier lengkap"),
+			DetailTableName: "careerprofile_test_sessions",
+			IsActive:        true,
+		},
+	}
+}
+
+// SeedKenaliDiriCategories inserts the test categories the AI service relies on
+// (CAREER_PROFILE must be id 3). Unlike SeederKenaliDiri it never truncates.
+func SeedKenaliDiriCategories(db *gorm.DB) error {
+	mylog.Infof("[PROCESS] Seeding Kenali Diri categories...")
+	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(kenaliDiriCategories()).Error; err != nil {
+		return err
+	}
+	mylog.Infof("[COMPLETE] Seeding Kenali Diri categories completed")
+	return nil
 }
