@@ -227,3 +227,14 @@ func TestNoAIURLIs503(t *testing.T) {
 		}
 	}
 }
+
+func TestRiasecResultIsForwarded(t *testing.T) {
+	srv, calls := fakeAI(t, 200, `{"scores":{}}`)
+	r := newEngine(NewHTTPAIClient(srv.URL, 0), fakePersonas{})
+
+	w := do(r, "GET", "/api/v1/career-profile/riasec/result/abc", "")
+
+	if w.Code != 200 || len(*calls) != 1 || (*calls)[0].path != "/api/v1/career-profile/riasec/result/abc" {
+		t.Fatalf("status %d calls %+v", w.Code, *calls)
+	}
+}
