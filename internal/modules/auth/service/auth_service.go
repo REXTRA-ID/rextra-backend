@@ -346,34 +346,31 @@ func (s *authService) LoginWithGoogle(ctx context.Context, idToken string) (dto_
 	}
 
 	user, err := s.userRepository.GetByEmail(ctx, nil, record.Email)
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		// Google users never sign in with a password; store a hash nobody knows.
-		password, err := utils.HashPassword(uuid.NewString())
-		if err != nil {
-			return dto_response.LoginResponse{}, myerror.ProcessingError(err)
-		}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// Created unverified so a failed membership grant is retried below on the next login.
 		user, err = s.userRepository.Create(ctx, nil, entity.User{
 			Fullname:    record.DisplayName,
 			Email:       record.Email,
 			PhoneNumber: record.PhoneNumber,
-			Password:    password,
-			IsVerified:  true,
 			Role:        entity.RoleUser,
 		})
-		if err != nil {
-			return dto_response.LoginResponse{}, myerror.DatabaseError(err)
-		}
-		if err := s.grantStandardMembership(ctx, user.ID); err != nil {
-			return dto_response.LoginResponse{}, err
-		}
-	case err != nil:
+	}
+	if err != nil {
 		return dto_response.LoginResponse{}, myerror.DatabaseError(err)
-	case !user.IsVerified:
-		// Google has confirmed the address, which is what email verification checks.
+	}
+
+	if !user.IsVerified {
+		// Google has confirmed the address. Any password set before that came from
+		// someone who never proved they own it, so replace it with one nobody knows;
+		// the owner can set a password through forgot-password.
+		password, err := utils.HashPassword(uuid.NewString())
+		if err != nil {
+			return dto_response.LoginResponse{}, myerror.ProcessingError(err)
+		}
 		if err := s.grantStandardMembership(ctx, user.ID); err != nil {
 			return dto_response.LoginResponse{}, err
 		}
+		user.Password = password
 		user.IsVerified = true
 		if user, err = s.userRepository.Update(ctx, nil, user); err != nil {
 			return dto_response.LoginResponse{}, myerror.DatabaseError(err)

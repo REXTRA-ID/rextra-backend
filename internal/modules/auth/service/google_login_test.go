@@ -9,6 +9,7 @@ import (
 	authrepo "rextra-backend/internal/modules/auth/repository"
 	membership "rextra-backend/internal/modules/membership/repository"
 	myjwt "rextra-backend/internal/pkg/jwt"
+	"rextra-backend/internal/utils"
 
 	"firebase.google.com/go/v4/auth"
 	"github.com/google/uuid"
@@ -32,7 +33,8 @@ func (f fakeGoogle) GetUser(context.Context, string) (*auth.UserRecord, error) {
 // Unused interface methods panic through the nil embedded interface.
 type fakeMemberships struct {
 	membership.UserMembershipRepository
-	byUser map[uuid.UUID]entity.Memberships
+	byUser     map[uuid.UUID]entity.Memberships
+	failCreate int // number of Create calls that fail before succeeding
 }
 
 func (f *fakeMemberships) GetByUserID(_ context.Context, _ *gorm.DB, id uuid.UUID) (entity.Memberships, error) {
@@ -44,6 +46,10 @@ func (f *fakeMemberships) GetByUserID(_ context.Context, _ *gorm.DB, id uuid.UUI
 }
 
 func (f *fakeMemberships) Create(_ context.Context, _ *gorm.DB, m entity.Memberships) (entity.Memberships, error) {
+	if f.failCreate > 0 {
+		f.failCreate--
+		return entity.Memberships{}, errors.New("db down")
+	}
 	if _, dup := f.byUser[m.UserID]; dup {
 		return entity.Memberships{}, errors.New("duplicate key value violates unique constraint")
 	}
@@ -141,6 +147,28 @@ func TestGoogleLoginVerifiesExistingUnverifiedUser(t *testing.T) {
 	}
 	if _, ok := members.byUser[existing.ID]; !ok {
 		t.Fatal("existing user should get a Standard membership")
+	}
+	// Whoever registered the unverified account must not keep a working password.
+	if ok, _ := utils.CheckPassword(users[existing.ID.String()].Password, []byte("Password.1")); ok {
+		t.Fatal("password set before Google verified the email still works")
+	}
+}
+
+func TestGoogleLoginRetriesMembershipAfterFailure(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	users := fakeUsers{}
+	members := &fakeMemberships{byUser: map[uuid.UUID]entity.Memberships{}, failCreate: 1}
+	s := googleService(users, members, signedInWithGoogle("retry@example.com", true))
+
+	if _, err := s.LoginWithGoogle(context.Background(), "id-token"); err == nil {
+		t.Fatal("first login should fail when the membership cannot be created")
+	}
+	if _, err := s.LoginWithGoogle(context.Background(), "id-token"); err != nil {
+		t.Fatalf("second login: %v", err)
+	}
+	u, _ := users.GetByEmail(context.Background(), nil, "retry@example.com")
+	if _, ok := members.byUser[u.ID]; !ok || !u.IsVerified {
+		t.Fatalf("after retry: verified=%v, membership=%v", u.IsVerified, ok)
 	}
 }
 
