@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"log"
 	"rextra-backend/internal/middleware"
 	"rextra-backend/internal/modules/auth/controller"
 	auth "rextra-backend/internal/modules/auth/repository"
@@ -9,6 +10,7 @@ import (
 	membership "rextra-backend/internal/modules/membership/repository"
 	user "rextra-backend/internal/modules/user/repository"
 	mailer "rextra-backend/internal/pkg/email"
+	myfirebase "rextra-backend/internal/pkg/firebase"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -21,6 +23,14 @@ func InitModule(server *gin.Engine, db *gorm.DB, middleware middleware.Middlewar
 	membershipPlanRepository := membership.NewMembershipPlanRepository(db)
 	sessionRepository := auth.NewSession(db)
 
+	firebaseClient, err := myfirebase.OptionalAuthClient()
+	if err != nil {
+		log.Fatalf("firebase: %v", err)
+	}
+	if firebaseClient == nil {
+		log.Println("FIREBASE_SERVICE_ACCOUNT_KEY not set: Google login is disabled")
+	}
+
 	// Service
 	authService := service.NewAuth(
 		userRepository,
@@ -28,7 +38,7 @@ func InitModule(server *gin.Engine, db *gorm.DB, middleware middleware.Middlewar
 		membershipPlanRepository,
 		sessionRepository,
 		mailerService,
-		nil, // firebase client
+		firebaseClient,
 		db,
 	)
 

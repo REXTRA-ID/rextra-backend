@@ -48,6 +48,15 @@ func New() Firebase {
 	return Firebase{App: app}
 }
 
+// OptionalAuthClient returns the Firebase auth client, or nil when
+// FIREBASE_SERVICE_ACCOUNT_KEY is not set, so local runs work without Firebase.
+func OptionalAuthClient() (*auth.Client, error) {
+	if os.Getenv("FIREBASE_SERVICE_ACCOUNT_KEY") == "" {
+		return nil, nil
+	}
+	return New().GetClient()
+}
+
 func (f Firebase) GetClient() (*auth.Client, error) {
 	authClient, err := f.App.Auth(context.Background())
 	if err != nil {

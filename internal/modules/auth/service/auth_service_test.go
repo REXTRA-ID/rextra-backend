@@ -18,6 +18,9 @@ import (
 type fakeUsers map[string]entity.User
 
 func (f fakeUsers) Create(_ context.Context, _ *gorm.DB, u entity.User) (entity.User, error) {
+	if u.ID == uuid.Nil {
+		u.ID = uuid.New()
+	}
 	f[u.ID.String()] = u
 	return u, nil
 }
