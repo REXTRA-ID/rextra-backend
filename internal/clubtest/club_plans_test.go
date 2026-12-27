@@ -5,6 +5,9 @@ package clubtest
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +16,7 @@ import (
 
 	"rextra-backend/db/migrations"
 	"rextra-backend/db/seeder/seeds"
+	dto_request "rextra-backend/internal/dto/request"
 	"rextra-backend/internal/entity"
 	checkoutRepo "rextra-backend/internal/modules/checkout/repository"
 	membershipRepo "rextra-backend/internal/modules/membership/repository"
@@ -195,6 +199,10 @@ func TestCatalogListsPaidPlansWithMonthlyAndYearlyPrices(t *testing.T) {
 }
 
 func newPaymentService(db *gorm.DB) paysvc.PaymentTransactionService {
+	return newPaymentServiceWith(db, tripay.TripayClient{})
+}
+
+func newPaymentServiceWith(db *gorm.DB, client tripay.TripayClient) paysvc.PaymentTransactionService {
 	redemption := discountRepo.NewDiscountRedemptionRepository(db)
 	return paysvc.NewPaymentTransactionService(
 		payrepo.NewPaymentTransactionRepository(db),
@@ -211,7 +219,7 @@ func newPaymentService(db *gorm.DB) paysvc.PaymentTransactionService {
 		poinRepo.NewPoinTransactionsRepository(db),
 		membershipRepo.NewDurationAccessMappingRepository(db),
 		membershipRepo.NewUserEntitlementQuotaRepository(db),
-		tripay.TripayClient{},
+		client,
 		db,
 	)
 }
@@ -309,5 +317,84 @@ func TestExpiredPendingTransactionDoesNotBlockCheckout(t *testing.T) {
 	repo := checkoutRepo.NewCheckoutRepository(db)
 	if got, err := repo.GetPendingTransactionByUserID(context.Background(), nil, u.ID); err == nil {
 		t.Fatalf("expired invoice %s still counts as pending", got.TransactionID)
+	}
+}
+
+// Cancelling only closes the invoice on our side, so Tripay can still take
+// the money. A signed PAID callback must then activate the plan, once.
+func TestPaidCallbackActivatesCancelledInvoiceOnce(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	p := plan(t, db, "Basic")
+	month := activeDurations(p)[1]
+	method := "QRIS"
+	id := "TRX-" + uuid.NewString()
+	trx := entity.PaymentTransactions{
+		TransactionID: id, UserID: u.ID, ChangeType: entity.ChangeTypeNewPurchase, ToPlan: "Basic", ToDurationMonths: 1,
+		PlanID: &p.ID, DurationID: &month.ID, TotalAmount: month.FinalPrice, PaymentMethod: &method, MerchantRef: id,
+		PaymentStatus: entity.PaymentStatusCanceled,
+	}
+	if err := db.Create(&trx).Error; err != nil {
+		t.Fatal(err)
+	}
+	client := tripay.TripayClient{PrivateKey: "kunci-uji"}
+	svc := newPaymentServiceWith(db, client)
+	body := []byte(`{"merchant_ref":"` + id + `","status":"PAID"}`)
+	mac := hmac.New(sha256.New, []byte("kunci-uji"))
+	mac.Write(body)
+	sig := hex.EncodeToString(mac.Sum(nil))
+	payload := dto_request.TripayCallbackRequest{MerchantRef: id, Status: "PAID"}
+
+	for i := 0; i < 2; i++ {
+		if err := svc.HandleCallback(context.Background(), sig, body, payload); err != nil {
+			t.Fatalf("callback %d: %v", i+1, err)
+		}
+	}
+	var got entity.PaymentTransactions
+	db.Where("transaction_id = ?", id).First(&got)
+	if got.PaymentStatus != entity.PaymentStatusPaid {
+		t.Fatalf("status = %s, want paid", got.PaymentStatus)
+	}
+	var m entity.Memberships
+	db.Where("user_id = ?", u.ID).First(&m)
+	if m.PlanName != "Basic" || m.PaidCycleCount != 1 {
+		t.Fatalf("membership = %s cycles=%d, want Basic once", m.PlanName, m.PaidCycleCount)
+	}
+	var wallet entity.TokenWallet
+	db.Where("user_id = ?", u.ID).First(&wallet)
+	if wallet.Balance != 3 {
+		t.Errorf("wallet = %d, want 3 (tokens granted once)", wallet.Balance)
+	}
+	if err := svc.HandleCallback(context.Background(), "salah", body, payload); err == nil {
+		t.Error("unsigned callback accepted")
+	}
+}
+
+func TestCatalogTreatsEndedPaidPlanAsNewPurchase(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	basic := plan(t, db, "Basic")
+	past := time.Now().Add(-time.Hour)
+	months := 1
+	if err := db.Create(&entity.Memberships{UserID: u.ID, PlanName: entity.PlanNameBasic, PlanID: &basic.ID,
+		IsActive: true, ExpiredAt: &past, DurationMonths: &months, PaidCycleCount: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := membershipSvc.NewMembershipPlanService(
+		membershipRepo.NewMembershipPlanRepository(db),
+		membershipRepo.NewUserMembershipRepository(db),
+		entitlementRepo.NewUserEntitlementRepository(db),
+	)
+	res, err := svc.GetCatalog(context.Background(), u.ID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.CurrentContext != nil {
+		t.Errorf("ended plan still described as current: %+v", res.CurrentContext)
+	}
+	for _, p := range res.Plans {
+		if p.CTA.ChangeType != "PEMBELIAN_BARU" || p.CTA.IsCurrent {
+			t.Errorf("%s CTA = %+v, want a new purchase", p.PlanName, p.CTA)
+		}
 	}
 }

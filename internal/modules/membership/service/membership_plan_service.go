@@ -200,8 +200,12 @@ func (s *membershipPlanService) GetCatalog(ctx context.Context, userID string) (
 	}
 
 	currentRank := tierRank[membership.PlanName]
+	// A paid plan whose end date has passed counts as no subscription, so the
+	// catalog offers a new purchase (checkout refuses renewing it).
+	subscribed := membership.IsActive && membership.PlanName != entity.PlanNameStandard && membership.PlanName != entity.PlanNameStarter &&
+		(membership.ExpiredAt == nil || time.Now().Before(*membership.ExpiredAt))
 	contextMsg := ""
-	if membership.IsActive && membership.PlanName != entity.PlanNameStandard && membership.PlanName != entity.PlanNameStarter {
+	if subscribed {
 		dur := 0; if membership.DurationMonths != nil { dur = *membership.DurationMonths }
 		contextMsg = fmt.Sprintf("Kamu sedang berlangganan %s — %d bulan.", membership.PlanName, dur)
 	}
@@ -220,9 +224,9 @@ func (s *membershipPlanService) GetCatalog(ctx context.Context, userID string) (
 		targetRank := tierRank[p.PlanName]
 		ctaLabel := "Pilih " + string(p.PlanName) + " Plan"
 		changeType := "PEMBELIAN_BARU"
-		isCurrent := membership.PlanName == p.PlanName && membership.IsActive
+		isCurrent := subscribed && membership.PlanName == p.PlanName
 
-		if membership.IsActive && membership.PlanName != entity.PlanNameStandard && membership.PlanName != entity.PlanNameStarter {
+		if subscribed {
 			if isCurrent {
 				ctaLabel = "Tambah Durasi"
 				changeType = "RENEWAL"

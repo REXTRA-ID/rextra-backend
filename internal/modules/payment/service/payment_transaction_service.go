@@ -150,9 +150,18 @@ func (s *paymentTransactionService) HandleCallback(ctx context.Context, incoming
 	if !s.tripayClient.VerifyCallbackSignature(rawBody, incomingSignature) { return myerror.New("invalid signature", myerror.Error_Unauthorized) }
 	trx, err := s.paymentRepo.GetByMerchantRef(ctx, nil, payload.MerchantRef)
 	if err != nil { return myerror.RecordNotFound("transaction") }
+	// Cancelling or expiring only closes the invoice on our side; Tripay can
+	// still collect it. Money received always activates the plan, and a paid
+	// transaction is never processed twice.
+	if payload.Status == "PAID" {
+		switch trx.PaymentStatus {
+		case entity.PaymentStatusPending, entity.PaymentStatusCanceled, entity.PaymentStatusExpired:
+			return s.handlePaidCallback(ctx, trx, payload, rawBody)
+		}
+		return nil
+	}
 	if trx.PaymentStatus != entity.PaymentStatusPending { return nil }
 
-	if payload.Status == "PAID" { return s.handlePaidCallback(ctx, trx, payload, rawBody) }
 	if payload.Status == "FAILED" { trx.MarkFailed(rawBody) }
 	if payload.Status == "EXPIRED" { trx.MarkExpired(rawBody) }
 	_, err = s.paymentRepo.Update(ctx, nil, trx)
