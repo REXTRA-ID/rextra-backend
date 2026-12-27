@@ -6,6 +6,9 @@ type (
 		Email       string `json:"email" binding:"required,email"`
 		Password    string `json:"password" binding:"required"`
 		PhoneNumber string `json:"phone_number" binding:"required"`
+		// Optional so older clients (web) can still register.
+		Institution string `json:"institution"`
+		Semester    *int   `json:"semester"`
 	}
 
 	LoginRequest struct {

@@ -21,6 +21,8 @@ type User struct {
 	IsVerified      bool      `json:"is_verified" gorm:"default:false;not null"`
 	PhoneNumber     string    `json:"phone_number" gorm:"not null"`
 	Role            Role      `json:"role" gorm:"default:USER;not null"`
+	Institution     string    `json:"institution" gorm:"default:'';not null"`
+	Semester        *int      `json:"semester"`
 
 	Membership *Memberships `json:"membership,omitempty" gorm:"foreignKey:UserID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
 }
