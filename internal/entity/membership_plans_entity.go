@@ -19,7 +19,7 @@ const (
 	PlanNameStandard PlanName = "Standard"
 	PlanNameStarter  PlanName = "Starter"
 	PlanNameBasic    PlanName = "Basic"
-	PlanNamePro      PlanName = "Pro"
+	PlanNamePlus     PlanName = "Plus"
 	PlanNameMax      PlanName = "Max"
 
 	PlanCategoryUnpaid PlanCategory = "unpaid"

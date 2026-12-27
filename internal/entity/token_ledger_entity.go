@@ -38,12 +38,19 @@ func (t TokenSourceType) IsValid() bool {
 type TokenLedgerMetadata map[string]any
 
 // Scan implements sql.Scanner
+// jsonb arrives as text under the simple protocol and as bytes otherwise.
 func (m *TokenLedgerMetadata) Scan(value any) error {
-	bytes, ok := value.([]byte)
-	if !ok {
-		return errors.New("type assertion to []byte failed")
+	switch v := value.(type) {
+	case nil:
+		*m = nil
+		return nil
+	case string:
+		return json.Unmarshal([]byte(v), m)
+	case []byte:
+		return json.Unmarshal(v, m)
+	default:
+		return errors.New("token ledger metadata: unsupported type")
 	}
-	return json.Unmarshal(bytes, &m)
 }
 
 // Value implements driver.Valuer. It returns a string, not []byte: with the

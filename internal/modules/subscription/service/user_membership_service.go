@@ -100,7 +100,8 @@ const starterTrialDays = 30
 
 // currentMembership returns the user's membership row, creating the default
 // Standard row for users who have none yet (new accounts only get a row from
-// a payment otherwise) and moving an ended Starter trial back to Standard.
+// a payment otherwise) and moving an ended Starter trial or paid plan back
+// to Standard.
 func (s *userMembershipService) currentMembership(ctx context.Context, userID uuid.UUID) (entity.Memberships, error) {
 	membership, err := s.membershipRepo.GetByUserID(ctx, nil, userID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -115,7 +116,9 @@ func (s *userMembershipService) currentMembership(ctx context.Context, userID uu
 	}
 	if err != nil { return entity.Memberships{}, myerror.DatabaseError(err) }
 
-	if membership.PlanName == entity.PlanNameStarter && membership.ExpiredAt != nil && !time.Now().Before(*membership.ExpiredAt) {
+	// Any plan with an end date (Starter trial or a paid Rextra Club plan)
+	// falls back to Standard once it has ended; paid history is kept.
+	if membership.PlanName != entity.PlanNameStandard && membership.ExpiredAt != nil && !time.Now().Before(*membership.ExpiredAt) {
 		membership.PlanName = entity.PlanNameStandard
 		membership.PlanID = nil
 		if standard, perr := s.membershipPlanRepo.GetByPlanName(ctx, nil, entity.PlanNameStandard); perr == nil {
@@ -280,7 +283,7 @@ func getThemeColor(plan entity.PlanName) string {
 	switch plan {
 	case entity.PlanName(entity.PLANSTARTER): return "#E3F2FD" // Light Blue
 	case entity.PlanName(entity.PLANBASIC): return "#E8F5E9"   // Green
-	case entity.PlanName(entity.PLANPRO): return "#F3E5F5"     // Purple
+	case entity.PlanName(entity.PLANPLUS): return "#F3E5F5"     // Purple
 	case entity.PlanName(entity.PLANMAX): return "#FFF8E1"     // Gold/Amber
 	default: return "#F5F5F5" // Grey
 	}

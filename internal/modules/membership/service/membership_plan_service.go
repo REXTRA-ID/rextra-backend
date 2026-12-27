@@ -1,6 +1,8 @@
 package service
 
 import (
+	"math"
+	"sort"
 	"context"
 	"encoding/json"
 	"errors"
@@ -193,7 +195,7 @@ func (s *membershipPlanService) GetCatalog(ctx context.Context, userID string) (
 		entity.PlanNameStandard: 0,
 		entity.PlanNameStarter:  0,
 		entity.PlanNameBasic:    1,
-		entity.PlanNamePro:      2,
+		entity.PlanNamePlus:      2,
 		entity.PlanNameMax:      3,
 	}
 
@@ -240,8 +242,18 @@ func (s *membershipPlanService) GetCatalog(ctx context.Context, userID string) (
 			CTA: dto_response.PlanCTAInfo{Label: ctaLabel, ChangeType: changeType, IsCurrent: isCurrent},
 		}
 		
+		durations := append([]entity.PlanDuration(nil), p.PlanDurations...)
+		sort.Slice(durations, func(i, j int) bool { return durations[i].DurationMonths < durations[j].DurationMonths })
+		for _, d := range durations {
+			if !d.IsActive || d.DurationMonths <= 0 { continue }
+			item.Durations = append(item.Durations, dto_response.PlanCatalogDuration{
+				ID: d.ID.String(), DurationMonths: d.DurationMonths, Price: d.Price, FinalPrice: d.FinalPrice,
+				PricePerMonth: int64(math.Round(float64(d.FinalPrice) / float64(d.DurationMonths))), TokenAmount: d.TokenAmount,
+			})
+		}
+
 		if p.PlanName == entity.PlanNameBasic { item.Label = "Paling Direkomendasikan" }
-		if p.PlanName == entity.PlanNamePro { item.Label = "Lebih Lengkap" }
+		if p.PlanName == entity.PlanNamePlus { item.Label = "Lebih Lengkap" }
 		if p.PlanName == entity.PlanNameMax { item.Label = "Akses Tanpa Batas" }
 
 		if len(p.PlanDurations) > 0 {
@@ -269,6 +281,9 @@ func (s *membershipPlanService) GetCatalog(ctx context.Context, userID string) (
 		}
 		resp.Plans = append(resp.Plans, item)
 	}
+	sort.SliceStable(resp.Plans, func(i, j int) bool {
+		return tierRank[entity.PlanName(resp.Plans[i].PlanName)] < tierRank[entity.PlanName(resp.Plans[j].PlanName)]
+	})
 	return resp, nil
 }
 
@@ -276,7 +291,7 @@ func (s *membershipPlanService) getThemeColor(plan entity.PlanName) string {
 	switch plan {
 	case entity.PlanNameStarter: return "#E3F2FD"
 	case entity.PlanNameBasic: return "#E8F5E9"
-	case entity.PlanNamePro: return "#F3E5F5"
+	case entity.PlanNamePlus: return "#F3E5F5"
 	case entity.PlanNameMax: return "#FFF8E1"
 	default: return "#F5F5F5"
 	}

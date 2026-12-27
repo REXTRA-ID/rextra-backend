@@ -3,7 +3,7 @@ package dto_request
 type UserMembershipFilterRequest struct {
 	Page     int    `form:"page" binding:"omitempty,min=0"`
 	PageSize int    `form:"page_size" binding:"omitempty,min=1,max=100"`
-	PlanName string `form:"plan_name" binding:"omitempty,oneof=Standard Starter Basic Pro Max"`
+	PlanName string `form:"plan_name" binding:"omitempty,oneof=Standard Starter Basic Plus Max"`
 	IsActive *bool  `form:"is_active"`
 	Search   string `form:"search"`
 }

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"os"
 	"context"
 	"errors"
 	"fmt"
@@ -314,6 +315,11 @@ func (s *paymentTransactionService) GetPaymentChannels(ctx context.Context, amou
 }
 
 func (s *paymentTransactionService) SimulateTripayPayment(ctx context.Context, transactionID string) error {
+	// The simulator marks a transaction paid without money changing hands, so
+	// it only exists on a development server.
+	if os.Getenv("APP_MODE") != "development" {
+		return myerror.RecordNotFound("transaction")
+	}
 	trx, err := s.paymentRepo.GetByTransactionID(ctx, nil, transactionID)
 	if err != nil { return myerror.RecordNotFound("transaction") }
 	if trx.PaymentStatus != entity.PaymentStatusPending { return myerror.New("transaction not pending", myerror.Error_InvalidRequest) }

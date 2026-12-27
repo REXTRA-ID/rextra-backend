@@ -66,7 +66,7 @@ var tierRank = map[entity.PlanName]int{
 	entity.PlanName(entity.PLANSTARTER):  0,
 	entity.PlanName(entity.PLANSTANDARD): 0,
 	entity.PlanName(entity.PLANBASIC):    1,
-	entity.PlanName(entity.PLANPRO):      2,
+	entity.PlanName(entity.PLANPLUS):      2,
 	entity.PlanName(entity.PLANMAX):      3,
 }
 
@@ -380,7 +380,7 @@ func (s *checkoutService) GetPaymentChannels(ctx context.Context) ([]dto_respons
 }
 
 func validateChangeType(changeType entity.ChangeType, membership entity.Memberships) error {
-	isFreePlan := membership.PlanName == entity.PlanName(entity.PLANSTARTER) || !membership.IsActive
+	isFreePlan := membership.PlanName == entity.PlanNameStarter || membership.PlanName == entity.PlanNameStandard || !membership.IsActive
 	isExpired := membership.ExpiredAt != nil && time.Now().After(*membership.ExpiredAt)
 	switch changeType {
 	case entity.ChangeTypeNewPurchase:

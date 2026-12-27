@@ -20,7 +20,7 @@ const (
 	PLANSTARTER  = "Starter"
 	PLANSTANDARD = "Standard"
 	PLANBASIC    = "Basic"
-	PLANPRO      = "Pro"
+	PLANPLUS     = "Plus"
 	PLANMAX      = "Max"
 
 	KENALIDIRI    = "kenali_diri"

@@ -70,13 +70,23 @@ func NewMembership(userID uuid.UUID, planName PlanName) Memberships {
 
 func (m *Memberships) Activate(plan *MembershipPlans, duration *PlanDuration) {
 	now := time.Now().UTC()
-	expired := now.AddDate(0, duration.DurationMonths, 0)
+	start := now
+	// Renewing the same active plan adds the new duration to the time left,
+	// so paying early never shortens the subscription.
+	if m.IsActive && m.PlanName == plan.PlanName && m.ExpiredAt != nil && m.ExpiredAt.After(now) {
+		start = *m.ExpiredAt
+	}
+	expired := start.AddDate(0, duration.DurationMonths, 0)
+	startedAt := now
+	if m.StartedAt != nil && start != now {
+		startedAt = *m.StartedAt
+	}
 
 	m.PlanID = &plan.ID
 	m.PlanName = plan.PlanName
 	m.DurationID = &duration.ID
 	m.DurationMonths = &duration.DurationMonths
-	m.StartedAt = &now
+	m.StartedAt = &startedAt
 	m.ExpiredAt = &expired
 	m.IsActive = true
 	m.PaidCycleCount++

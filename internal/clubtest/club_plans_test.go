@@ -1,0 +1,305 @@
+// Package clubtest exercises the Rextra Club paid plans end to end against a
+// real database: migrations, seed pricing, the plan catalog and activation
+// after a successful payment.
+package clubtest
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"rextra-backend/db/migrations"
+	"rextra-backend/db/seeder/seeds"
+	"rextra-backend/internal/entity"
+	checkoutRepo "rextra-backend/internal/modules/checkout/repository"
+	membershipRepo "rextra-backend/internal/modules/membership/repository"
+	membershipSvc "rextra-backend/internal/modules/membership/service"
+	payrepo "rextra-backend/internal/modules/payment/repository"
+	paysvc "rextra-backend/internal/modules/payment/service"
+	poinRepo "rextra-backend/internal/modules/poin/repository"
+	discountRepo "rextra-backend/internal/modules/promo/repository"
+	subCycleRepo "rextra-backend/internal/modules/subscription/repository"
+	tokenRepo "rextra-backend/internal/modules/token/repository"
+	entitlementRepo "rextra-backend/internal/modules/user_entitlement/repository"
+	"rextra-backend/internal/pkg/tripay"
+
+	"github.com/google/uuid"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func setup(t *testing.T) *gorm.DB {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	db, err := gorm.Open(postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true}), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seeders read their JSON relative to the repository root.
+	_, file, _, _ := runtime.Caller(0)
+	wd, _ := os.Getwd()
+	if err := os.Chdir(filepath.Join(filepath.Dir(file), "..", "..")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+
+	if err := migrations.Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if err := seeds.SeederMembershipPlan(db); err != nil {
+		t.Fatalf("seed plans: %v", err)
+	}
+	if err := seeds.SeedPlanDurations(db); err != nil {
+		t.Fatalf("seed durations: %v", err)
+	}
+	return db
+}
+
+func plan(t *testing.T, db *gorm.DB, name string) entity.MembershipPlans {
+	t.Helper()
+	var p entity.MembershipPlans
+	if err := db.Preload("PlanDurations").Where("plan_name = ?", name).First(&p).Error; err != nil {
+		t.Fatalf("plan %s: %v", name, err)
+	}
+	return p
+}
+
+func activeDurations(p entity.MembershipPlans) map[int]entity.PlanDuration {
+	out := map[int]entity.PlanDuration{}
+	for _, d := range p.PlanDurations {
+		if d.IsActive {
+			out[d.DurationMonths] = d
+		}
+	}
+	return out
+}
+
+func TestOldProPlanIsRenamedToPlus(t *testing.T) {
+	db := setup(t)
+	// Put the database back in the shape of an install that still says Pro.
+	plus := plan(t, db, "Plus")
+	if err := db.Exec(`UPDATE membership_plans SET plan_name = 'Pro' WHERE id = ?`, plus.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := seeds.SeederMembershipPlan(db); err != nil {
+		t.Fatal(err)
+	}
+	var pro int64
+	db.Model(&entity.MembershipPlans{}).Where("plan_name = 'Pro'").Count(&pro)
+	if pro != 0 {
+		t.Fatalf("Pro rows left: %d", pro)
+	}
+	if got := plan(t, db, "Plus"); got.ID != plus.ID {
+		t.Fatalf("Plus is a new row %s, want the renamed %s", got.ID, plus.ID)
+	}
+}
+
+func TestSeededClubPricesFollowTheSlide(t *testing.T) {
+	db := setup(t)
+	want := []struct {
+		name           string
+		month, year    int64
+		tokensPerMonth int
+	}{
+		{"Basic", 30000, 180000, 3},
+		{"Plus", 45000, 300000, 5},
+		{"Max", 75000, 480000, 10},
+	}
+	for _, w := range want {
+		p := plan(t, db, w.name)
+		if p.BasePrice1M != w.month || p.BaseToken1M != w.tokensPerMonth {
+			t.Errorf("%s base = Rp%d/%d token, want Rp%d/%d", w.name, p.BasePrice1M, p.BaseToken1M, w.month, w.tokensPerMonth)
+		}
+		if p.TierLabel != "REXTRA CLUB" {
+			t.Errorf("%s tier label = %q", w.name, p.TierLabel)
+		}
+		d := activeDurations(p)
+		if len(d) != 2 {
+			t.Fatalf("%s active durations = %v, want only 1 and 12 months", w.name, keys(d))
+		}
+		if d[1].FinalPrice != w.month || d[1].TokenAmount != w.tokensPerMonth {
+			t.Errorf("%s 1 bulan = Rp%d/%d token", w.name, d[1].FinalPrice, d[1].TokenAmount)
+		}
+		if d[12].FinalPrice != w.year || d[12].TokenAmount != w.tokensPerMonth*12 {
+			t.Errorf("%s 12 bulan = Rp%d/%d token", w.name, d[12].FinalPrice, d[12].TokenAmount)
+		}
+	}
+	if d := activeDurations(plan(t, db, "Standard")); len(d) != 0 {
+		t.Errorf("Standard is free and has no durations, got %v", keys(d))
+	}
+	if d := activeDurations(plan(t, db, "Starter")); len(d) != 1 || d[1].FinalPrice != 0 {
+		t.Errorf("Starter keeps only a free 1-month duration, got %+v", d)
+	}
+}
+
+func keys(m map[int]entity.PlanDuration) []int {
+	var out []int
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func newUser(t *testing.T, db *gorm.DB) entity.User {
+	t.Helper()
+	u := entity.User{ID: uuid.New(), Fullname: "Uji Club", Email: uuid.NewString() + "@example.com", Password: "x", PhoneNumber: "0812", Role: entity.RoleUser}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func TestCatalogListsPaidPlansWithMonthlyAndYearlyPrices(t *testing.T) {
+	db := setup(t)
+	svc := membershipSvc.NewMembershipPlanService(
+		membershipRepo.NewMembershipPlanRepository(db),
+		membershipRepo.NewUserMembershipRepository(db),
+		entitlementRepo.NewUserEntitlementRepository(db),
+	)
+	u := newUser(t, db)
+	res, err := svc.GetCatalog(context.Background(), u.ID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range res.Plans {
+		names = append(names, p.PlanName)
+	}
+	if len(names) != 3 || names[0] != "Basic" || names[1] != "Plus" || names[2] != "Max" {
+		t.Fatalf("plans = %v, want [Basic Plus Max]", names)
+	}
+	plus := res.Plans[1]
+	if len(plus.Durations) != 2 {
+		t.Fatalf("Plus durations = %+v", plus.Durations)
+	}
+	m, y := plus.Durations[0], plus.Durations[1]
+	if m.DurationMonths != 1 || m.FinalPrice != 45000 || m.TokenAmount != 5 || m.ID == "" {
+		t.Errorf("monthly = %+v", m)
+	}
+	if y.DurationMonths != 12 || y.FinalPrice != 300000 || y.TokenAmount != 60 || y.PricePerMonth != 25000 {
+		t.Errorf("yearly = %+v", y)
+	}
+	if plus.CTA.ChangeType != "PEMBELIAN_BARU" {
+		t.Errorf("new user CTA = %+v", plus.CTA)
+	}
+}
+
+func newPaymentService(db *gorm.DB) paysvc.PaymentTransactionService {
+	redemption := discountRepo.NewDiscountRedemptionRepository(db)
+	return paysvc.NewPaymentTransactionService(
+		payrepo.NewPaymentTransactionRepository(db),
+		membershipRepo.NewUserMembershipRepository(db),
+		membershipRepo.NewMembershipPlanRepository(db),
+		membershipRepo.NewPlanDurationRepository(db),
+		subCycleRepo.NewSubscriptionCycleRepository(db),
+		discountRepo.NewDiscountRepository(db),
+		redemption,
+		redemption,
+		tokenRepo.NewTokenLedgerRepository(db),
+		tokenRepo.NewTopupTransactionRepository(db),
+		tokenRepo.NewTokenWalletRepository(db),
+		poinRepo.NewPoinTransactionsRepository(db),
+		membershipRepo.NewDurationAccessMappingRepository(db),
+		membershipRepo.NewUserEntitlementQuotaRepository(db),
+		tripay.TripayClient{},
+		db,
+	)
+}
+
+func TestPaidYearlyPlusActivatesMembershipAndTokens(t *testing.T) {
+	db := setup(t)
+	t.Setenv("APP_MODE", "development")
+	u := newUser(t, db)
+	p := plan(t, db, "Plus")
+	year := activeDurations(p)[12]
+	method := "QRIS"
+	id := "TRX-" + uuid.NewString()
+	trx := entity.PaymentTransactions{
+		TransactionID: id, UserID: u.ID, ChangeType: entity.ChangeTypeNewPurchase, ToPlan: "Plus", ToDurationMonths: 12,
+		PlanID: &p.ID, DurationID: &year.ID, SubtotalAmount: year.FinalPrice, TotalAmount: year.FinalPrice,
+		PaymentMethod: &method, MerchantRef: id, PaymentStatus: entity.PaymentStatusPending,
+	}
+	if err := db.Create(&trx).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := newPaymentService(db).SimulateTripayPayment(context.Background(), id); err != nil {
+		t.Fatalf("paid flow: %v", err)
+	}
+
+	var m entity.Memberships
+	if err := db.Where("user_id = ?", u.ID).First(&m).Error; err != nil {
+		t.Fatal(err)
+	}
+	if m.PlanName != "Plus" || !m.IsActive || m.PaidCycleCount != 1 || m.ExpiredAt == nil {
+		t.Fatalf("membership = %s active=%v cycles=%d", m.PlanName, m.IsActive, m.PaidCycleCount)
+	}
+	if want := time.Now().AddDate(1, 0, 0); m.ExpiredAt.Sub(want).Abs() > time.Hour {
+		t.Errorf("expires %v, want about %v", m.ExpiredAt, want)
+	}
+	var wallet entity.TokenWallet
+	db.Where("user_id = ?", u.ID).First(&wallet)
+	if wallet.Balance != 60 {
+		t.Errorf("wallet = %d token, want 60", wallet.Balance)
+	}
+	var cycles int64
+	db.Table("subscription_cycles").Where("membership_id = ?", m.ID).Count(&cycles)
+	if cycles != 1 {
+		t.Errorf("subscription cycles = %d, want 1", cycles)
+	}
+}
+
+func TestSimulatedPaymentIsRefusedOutsideDevelopment(t *testing.T) {
+	db := setup(t)
+	t.Setenv("APP_MODE", "production")
+	u := newUser(t, db)
+	p := plan(t, db, "Basic")
+	month := activeDurations(p)[1]
+	id := "TRX-" + uuid.NewString()
+	trx := entity.PaymentTransactions{
+		TransactionID: id, UserID: u.ID, ChangeType: entity.ChangeTypeNewPurchase, ToPlan: "Basic", ToDurationMonths: 1,
+		PlanID: &p.ID, DurationID: &month.ID, TotalAmount: month.FinalPrice, MerchantRef: id, PaymentStatus: entity.PaymentStatusPending,
+	}
+	if err := db.Create(&trx).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := newPaymentService(db).SimulateTripayPayment(context.Background(), id); err == nil {
+		t.Fatal("simulated payment accepted in production")
+	}
+	var got entity.PaymentTransactions
+	db.Where("transaction_id = ?", id).First(&got)
+	if got.PaymentStatus != entity.PaymentStatusPending {
+		t.Errorf("status = %s, want still pending", got.PaymentStatus)
+	}
+}
+
+func TestExpiredPendingTransactionDoesNotBlockCheckout(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	p := plan(t, db, "Basic")
+	month := activeDurations(p)[1]
+	past := time.Now().Add(-time.Hour)
+	id := "TRX-" + uuid.NewString()
+	trx := entity.PaymentTransactions{
+		TransactionID: id, UserID: u.ID, ChangeType: entity.ChangeTypeNewPurchase, ToPlan: "Basic", ToDurationMonths: 1,
+		PlanID: &p.ID, DurationID: &month.ID, TotalAmount: month.FinalPrice, MerchantRef: id,
+		PaymentStatus: entity.PaymentStatusPending, ExpiresAt: &past,
+	}
+	if err := db.Create(&trx).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := checkoutRepo.NewCheckoutRepository(db)
+	if got, err := repo.GetPendingTransactionByUserID(context.Background(), nil, u.ID); err == nil {
+		t.Fatalf("expired invoice %s still counts as pending", got.TransactionID)
+	}
+}

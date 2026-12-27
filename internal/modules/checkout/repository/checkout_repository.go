@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"time"
 	"context"
 	"rextra-backend/internal/entity"
 
@@ -73,7 +74,11 @@ func (r *checkoutRepository) GetTransactionsByUserID(ctx context.Context, tx *go
 func (r *checkoutRepository) GetPendingTransactionByUserID(ctx context.Context, tx *gorm.DB, userID uuid.UUID) (entity.PaymentTransactions, error) {
 	if tx == nil { tx = r.db }
 	var model entity.PaymentTransactions
-	if err := tx.WithContext(ctx).Where("user_id = ? AND payment_status = ?", userID, entity.PaymentStatusPending).Order("created_at DESC").First(&model).Error; err != nil { return entity.PaymentTransactions{}, err }
+	if err := tx.WithContext(ctx).Where("user_id = ? AND payment_status = ?", userID, entity.PaymentStatusPending).
+		// An invoice past its expiry can no longer be paid, so it must not
+		// block a new checkout even before Tripay's EXPIRED callback arrives.
+		Where("expires_at IS NULL OR expires_at > ?", time.Now().UTC()).
+		Order("created_at DESC").First(&model).Error; err != nil { return entity.PaymentTransactions{}, err }
 	return model, nil
 }
 

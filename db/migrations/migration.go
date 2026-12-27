@@ -116,7 +116,16 @@ func Migrate(db *gorm.DB) error {
 
 		// Jelajah Profesi Level 6 (User Relations)
 		&entity.UserFavoriteProfession{},
+
+		// Written when a Rextra Club payment succeeds.
+		&entity.SubscriptionCycle{},
+		&entity.UserEntitlementQuota{},
 	); err != nil {
+		return err
+	}
+
+	mylog.Infof("Renaming plan Pro to Plus...")
+	if err := RenamePlanProToPlus(db); err != nil {
 		return err
 	}
 

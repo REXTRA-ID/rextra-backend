@@ -1,7 +1,7 @@
 package dto_request
 
 type CreateMembershipPlanRequest struct {
-	PlanName     string  `json:"plan_name" binding:"required,oneof=Standard Starter Basic Pro Max"`
+	PlanName     string  `json:"plan_name" binding:"required,oneof=Standard Starter Basic Plus Max"`
 	Category     string  `json:"category" binding:"required,oneof=unpaid paid"`
 	TierLabel    string  `json:"tier_label" binding:"required"`
 	EmblemKey    string  `json:"emblem_key"`

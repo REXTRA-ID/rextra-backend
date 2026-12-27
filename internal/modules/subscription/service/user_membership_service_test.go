@@ -195,3 +195,32 @@ func TestClaimStarterRefusedAfterClubPurchase(t *testing.T) {
 		t.Fatalf("claim after club purchase: %v", err)
 	}
 }
+
+func TestExpiredPaidPlanFallsBackToStandard(t *testing.T) {
+	db := testDB(t)
+	svc := newService(db)
+	user := newUser(t, db)
+	if _, err := svc.GetMyMembership(context.Background(), user); err != nil {
+		t.Fatal(err)
+	}
+	var basic entity.MembershipPlans
+	db.Where("plan_name = ?", entity.PlanNameBasic).First(&basic)
+	past := time.Now().Add(-time.Hour)
+	months := 1
+	if err := db.Model(&entity.Memberships{}).Where("user_id = ?", user).Updates(map[string]any{
+		"plan_name": entity.PlanNameBasic, "plan_id": basic.ID, "expired_at": past, "duration_months": months, "paid_cycle_count": 1,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := svc.GetMyMembership(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PlanName != string(entity.PlanNameStandard) || got.ExpiredAt != nil {
+		t.Fatalf("after expiry plan=%s expired_at=%v, want Standard without expiry", got.PlanName, got.ExpiredAt)
+	}
+	if got.PaidCycleCount != 1 {
+		t.Fatalf("paid cycle count lost: %d", got.PaidCycleCount)
+	}
+}
