@@ -47,7 +47,7 @@ func NewFailed(msg string, err error, data ...any) Response {
 		appMode := os.Getenv("APP_MODE")
 		res.StatusCode = myErr.StatusCode
 		res.ErrorCode = myErr.ErrorCode
-		if appMode == "development" {
+		if appMode == "development" && myErr.Detail != "" {
 			res.Error = myErr.Detail
 		} else {
 			mylog.Errorf(myErr.Details())
