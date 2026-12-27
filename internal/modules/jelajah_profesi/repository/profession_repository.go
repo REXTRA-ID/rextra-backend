@@ -19,6 +19,7 @@ type (
 	ProfessionRepository interface {
 		List(ctx context.Context, filters ProfessionFilters, limit, offset int) ([]entity.Profession, int64, error)
 		GetBySlug(ctx context.Context, slug string) (entity.Profession, error)
+		Popularity(ctx context.Context, professions []entity.Profession) (map[int64]ProfessionPopularity, error)
 	}
 
 	professionRepository struct {
@@ -42,6 +43,7 @@ func (r *professionRepository) List(ctx context.Context, filters ProfessionFilte
 
 	var professions []entity.Profession
 	if err := query.
+		Preload("MainCategory").
 		Preload("SubCategory").
 		Order("professions.name ASC").
 		Limit(limit).
@@ -64,6 +66,51 @@ func (r *professionRepository) GetBySlug(ctx context.Context, slug string) (enti
 		return entity.Profession{}, err
 	}
 	return profession, nil
+}
+
+// ProfessionPopularity is what the Kamus Karier cards show: how many students
+// put the profession in a Rencana Karier, and how many marked it a favourite.
+type ProfessionPopularity struct {
+	PlanCount     int64
+	FavoriteCount int64
+}
+
+// Popularity counts, per profession, the distinct users whose career plans
+// list it as a target position (matched by name, case and spacing ignored,
+// because a plan stores positions as text) and the users who favourited it.
+// Professions with neither are absent from the map, which reads as zero.
+func (r *professionRepository) Popularity(ctx context.Context, professions []entity.Profession) (map[int64]ProfessionPopularity, error) {
+	result := make(map[int64]ProfessionPopularity, len(professions))
+	if len(professions) == 0 {
+		return result, nil
+	}
+	ids := make([]int64, len(professions))
+	for i, p := range professions {
+		ids[i] = p.ID
+	}
+
+	var rows []struct {
+		ID            int64
+		PlanCount     int64
+		FavoriteCount int64
+	}
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT p.id,
+			(SELECT COUNT(DISTINCT cp.user_id) FROM career_plans cp
+			 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(cp.target_positions) AS pos(name)
+			               WHERE LOWER(TRIM(pos.name)) = LOWER(TRIM(p.name)))) AS plan_count,
+			(SELECT COUNT(*) FROM user_favorite_professions f WHERE f.profession_id = p.id) AS favorite_count
+		FROM professions p
+		WHERE p.id IN ?`, ids).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.PlanCount > 0 || row.FavoriteCount > 0 {
+			result[row.ID] = ProfessionPopularity{PlanCount: row.PlanCount, FavoriteCount: row.FavoriteCount}
+		}
+	}
+	return result, nil
 }
 
 func applyProfessionFilters(query *gorm.DB, filters ProfessionFilters) *gorm.DB {

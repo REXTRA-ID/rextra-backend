@@ -7,8 +7,11 @@ type ProfessionListItem struct {
 	Slug            string  `json:"slug"`
 	Name            string  `json:"name"`
 	ImageURL        *string `json:"image_url"`
-	SubCategoryName string  `json:"sub_category_name"`
-	IsFavorited     bool    `json:"is_favorited"`
+	SubCategoryName  string  `json:"sub_category_name"`
+	MainCategoryName string  `json:"main_category_name"`
+	IsFavorited      bool    `json:"is_favorited"`
+	PlanCount        int64   `json:"plan_count"`
+	FavoriteCount    int64   `json:"favorite_count"`
 }
 
 type ProfessionListResponse struct {
@@ -26,6 +29,10 @@ type ProfessionDetailResponse struct {
 	AboutDescription  *string `json:"about_description"`
 	RiasecDescription *string `json:"riasec_description"`
 	IsFavorited       bool    `json:"is_favorited"`
+	// PlanCount is how many students put this profession in a Rencana Karier;
+	// FavoriteCount is how many marked it a favourite.
+	PlanCount     int64 `json:"plan_count"`
+	FavoriteCount int64 `json:"favorite_count"`
 
 	MainCategory ProfessionCategoryItem    `json:"main_category"`
 	SubCategory  ProfessionCategoryItem    `json:"sub_category"`
