@@ -144,6 +144,14 @@ func TestCustomTopupCreditsTheWalletOncePaid(t *testing.T) {
 			t.Errorf("history tab %q = %d items (%v), want %d", tab, res.Total, err, want)
 		}
 	}
+	// It shows what was paid and how, as the Club rows do.
+	res, err := hist.GetTransactions(context.Background(), u.ID, dto_request.HistoryTransactionFilter{Tab: "token"})
+	if err != nil || len(res.Items) != 1 {
+		t.Fatalf("token tab = %+v (%v)", res, err)
+	}
+	if it := res.Items[0]; it.Amount != 30500 || it.PaymentMethod == nil || *it.PaymentMethod != "QRIS" || it.Description != "Beli 30 token" {
+		t.Errorf("token tab item: Rp%d via %v, %q; want Rp30500 via QRIS, \"Beli 30 token\"", it.Amount, it.PaymentMethod, it.Description)
+	}
 	// Buying tokens is not a plan purchase: no plan, no points.
 	var m entity.Memberships
 	if err := db.Where("user_id = ?", u.ID).First(&m).Error; err == nil && (m.PlanName != entity.PlanNameStandard && m.PlanName != entity.PlanNameStarter || m.CurrentPoinBalance != 0) {
@@ -175,6 +183,27 @@ func TestBundleTopupChargesTheBundlePrice(t *testing.T) {
 	must(t, db.Where("invoice_id = ?", id).First(&top).Error)
 	if top.Type != entity.TopupTypeBundle || top.BundlePackageID == nil {
 		t.Errorf("topup record = %+v", top)
+	}
+}
+
+func TestWalletHistoryShowsTheNewestFirst(t *testing.T) {
+	db := setup(t)
+	seedBundles(t, db)
+	u := standardUser(t, db)
+	x := &fakeXendit{status: xendit.StatusSucceeded}
+	for _, n := range []int64{30, 50} {
+		id, err := buyTokens(t, db, x, u, dto_request.TokenTopupRequest{TokenAmount: n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := topupService(db, x).GetTransaction(context.Background(), u.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	walletSvc := tokenSvc.NewWalletService(tokenRepo.NewTokenWalletRepository(db), tokenRepo.NewTokenLedgerRepository(db), db)
+	entries, _, err := walletSvc.GetMyHistory(context.Background(), u.ID.String(), 1, 10)
+	if err != nil || len(entries) != 2 || entries[0].Amount != 50 || entries[1].Amount != 30 {
+		t.Errorf("wallet history = %+v (%v), want 50 then 30", entries, err)
 	}
 }
 

@@ -94,16 +94,25 @@ func mapMembershipToItem(r entity.PaymentTransactions) dto_response.HistoryTrans
 }
 
 func mapTopupToItem(r entity.TopupTransaction) dto_response.HistoryTransactionItem {
+	// A purchase paid through checkout keeps its method and admin fee in the
+	// metadata: show what was paid and how, as the Club rows do.
+	amount, method := r.TotalPriceRp, r.Provider
+	if fee, ok := r.Metadata["admin_fee"].(float64); ok {
+		amount += int64(fee)
+	}
+	if m, ok := r.Metadata["payment_method"].(string); ok && m != "" {
+		method = &m
+	}
 	return dto_response.HistoryTransactionItem{
 		TransactionType: dto_response.TransactionTypeToken,
 		TransactionID:   r.InvoiceID,
 		Status:          string(r.Status),
 		StatusLabel:     topupStatusLabel(string(r.Status)),
-		Amount:          r.TotalPriceRp,
-		Description:     fmt.Sprintf("Top Up Token %d Token", r.TokenAmount),
+		Amount:          amount,
+		Description:     fmt.Sprintf("Beli %d token", r.TokenAmount),
 		CreatedAt:       r.CreatedAt,
 		PaidAt:          r.PaidAt,
-		PaymentMethod:   r.Provider,
+		PaymentMethod:   method,
 	}
 }
 

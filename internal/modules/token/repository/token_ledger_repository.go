@@ -77,7 +77,7 @@ func (r *tokenLedgerRepository) GetWalletHistory(ctx context.Context, tx *gorm.D
 		tx = r.db
 	}
 	var ledgers []entity.TokenLedger
-	err := tx.WithContext(ctx).Where("wallet_id = ?", WalletID).Limit(limit).Offset(offset).Find(&ledgers).Error
+	err := tx.WithContext(ctx).Where("wallet_id = ?", WalletID).Order("occurred_at DESC, created_at DESC").Limit(limit).Offset(offset).Find(&ledgers).Error
 	if err != nil {
 		return nil, err
 	}
