@@ -17,6 +17,10 @@ var yearlyPrice = map[entity.PlanName]int64{
 	entity.PlanNameMax:   480000,
 }
 
+// pointRate is the purchase reward rate: 1 poin per Rp1.000 of the price
+// paid (RFS Rextra Club F.2, default mode).
+const pointRate = 1000
+
 // SeedPlanDurations gives each paid plan a monthly and a yearly option, and
 // Starter its free one-month trial duration. Every other duration of a plan
 // (old 3 and 6 month rows, Standard's rows) is switched off, not deleted,
@@ -53,11 +57,13 @@ func SeedPlanDurations(db *gorm.DB) error {
 				FinalPrice:     final,
 				DurationPrice:  final,
 				TokenAmount:    plan.BaseToken1M * m,
+				PointsActive:   final > 0,
+				PointsValue:    int(final / pointRate),
 				IsActive:       true,
 			}
 			if err := db.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "plan_id"}, {Name: "duration_months"}},
-				DoUpdates: clause.AssignmentColumns([]string{"price", "discount_pct", "final_price", "duration_price", "token_amount", "is_active"}),
+				DoUpdates: clause.AssignmentColumns([]string{"price", "discount_pct", "final_price", "duration_price", "token_amount", "points_active", "points_value", "is_active"}),
 			}).Create(&dur).Error; err != nil {
 				return err
 			}

@@ -190,6 +190,11 @@ func (s *paymentTransactionService) handlePaidCallback(ctx context.Context, trx 
 		}
 
 		membership.Activate(&plan, &duration)
+		// Save a first membership now: the poin transaction and entitlement
+		// quotas below reference it by foreign key.
+		if isNew {
+			if _, err := s.membershipRepo.Create(ctx, tx, membership); err != nil { return fmt.Errorf("failed create membership: %v", err) }
+		}
 
 		if duration.TokenAmount > 0 {
 			wallet, err := s.tokenWalletRepo.GetOrCreateByUserID(ctx, tx, trx.UserID)
@@ -211,11 +216,7 @@ func (s *paymentTransactionService) handlePaidCallback(ctx context.Context, trx 
 
 		s.provisionEntitlementQuotas(ctx, tx, membership, duration)
 
-		if isNew { 
-			if _, err := s.membershipRepo.Create(ctx, tx, membership); err != nil { return fmt.Errorf("failed create membership: %v", err) }
-		} else { 
-			if _, err := s.membershipRepo.Update(ctx, tx, membership); err != nil { return fmt.Errorf("failed update membership: %v", err) }
-		}
+		if _, err := s.membershipRepo.Update(ctx, tx, membership); err != nil { return fmt.Errorf("failed update membership: %v", err) }
 
 		lastCycle, _ := s.cycleRepo.GetLastCycleNumber(ctx, tx, membership.ID)
 		cycle := entity.NewSubscriptionCycle(membership.ID, trx.DurationID, string(plan.PlanName), plan.TierLabel, duration.DurationMonths, paidAt, trx.TotalAmount, *trx.PaymentMethod, trx.TransactionID, lastCycle+1)

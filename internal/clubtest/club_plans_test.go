@@ -137,11 +137,17 @@ func TestSeededClubPricesFollowTheSlide(t *testing.T) {
 		if d[12].FinalPrice != w.year || d[12].TokenAmount != w.tokensPerMonth*12 {
 			t.Errorf("%s 12 bulan = Rp%d/%d token", w.name, d[12].FinalPrice, d[12].TokenAmount)
 		}
+		// Purchase reward: 1 poin per Rp1.000 of the price paid.
+		for m, price := range map[int]int64{1: w.month, 12: w.year} {
+			if !d[m].PointsActive || int64(d[m].PointsValue) != price/1000 {
+				t.Errorf("%s %d bulan poin = %v/%d, want %d", w.name, m, d[m].PointsActive, d[m].PointsValue, price/1000)
+			}
+		}
 	}
 	if d := activeDurations(plan(t, db, "Standard")); len(d) != 0 {
 		t.Errorf("Standard is free and has no durations, got %v", keys(d))
 	}
-	if d := activeDurations(plan(t, db, "Starter")); len(d) != 1 || d[1].FinalPrice != 0 {
+	if d := activeDurations(plan(t, db, "Starter")); len(d) != 1 || d[1].FinalPrice != 0 || d[1].PointsActive || d[1].PointsValue != 0 {
 		t.Errorf("Starter keeps only a free 1-month duration, got %+v", d)
 	}
 }
@@ -272,6 +278,14 @@ func TestPaidYearlyPlusActivatesMembershipAndTokens(t *testing.T) {
 	db.Table("subscription_cycles").Where("membership_id = ?", m.ID).Count(&cycles)
 	if cycles != 1 {
 		t.Errorf("subscription cycles = %d, want 1", cycles)
+	}
+	if m.CurrentPoinBalance != 300 {
+		t.Errorf("poin = %d, want 300 (Rp300.000 / Rp1.000)", m.CurrentPoinBalance)
+	}
+	var poinRows int64
+	db.Table("poin_transactions").Where("user_id = ?", u.ID).Count(&poinRows)
+	if poinRows != 1 {
+		t.Errorf("poin transactions = %d, want 1", poinRows)
 	}
 }
 
