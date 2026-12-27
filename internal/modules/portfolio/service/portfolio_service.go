@@ -19,6 +19,11 @@ import (
 
 const dateLayout = "2006-01-02"
 
+// latestIndonesianZone is WIT (UTC+9), the Indonesian time zone that reaches
+// a new day first. Judging "today" there never rejects an end date that is
+// already today for a user anywhere in Indonesia.
+var latestIndonesianZone = time.FixedZone("WIT", 9*60*60)
+
 var (
 	validStatuses = map[string]bool{"completed": true, "ongoing": true, "planned": true}
 
@@ -114,6 +119,12 @@ func applyActivity(a *entity.PortfolioActivity, req dto_request.PortfolioActivit
 	}
 	if a.IsFinished && a.EndDate == nil {
 		return invalid("end_date: required when the activity is finished")
+	}
+	if a.IsFinished {
+		today, _ := time.Parse(dateLayout, time.Now().In(latestIndonesianZone).Format(dateLayout))
+		if a.EndDate.After(today) {
+			return invalid("end_date: a finished activity cannot end after today")
+		}
 	}
 	return nil
 }
