@@ -62,6 +62,7 @@ var Channels = []Channel{
 	{"DANA", "DANA", "E-Wallet", KindEWallet, 100, 20_000_000},
 	{"SHOPEEPAY", "ShopeePay", "E-Wallet", KindEWallet, 1, 20_000_000},
 	{"OVO", "OVO", "E-Wallet", KindEWallet, 100, 20_000_000},
+	{"GOPAY", "GoPay", "E-Wallet", KindEWallet, 1, 20_000_000},
 	// LINKAJA is not supported by Payments API v3 for Indonesia.
 }
 
@@ -264,6 +265,9 @@ func (c *HTTPClient) CreatePaymentRequest(ctx context.Context, req CreateRequest
 		}
 		props["success_return_url"] = req.ReturnURL
 		props["failure_return_url"] = req.ReturnURL
+		if req.Channel.Code == "GOPAY" {
+			props["cancel_return_url"] = req.ReturnURL
+		}
 	}
 	body := map[string]any{
 		"reference_id":       req.ReferenceID,

@@ -144,7 +144,7 @@ func TestInitiateCreatesXenditRequestForTheChosenMethod(t *testing.T) {
 	if q := trxByID(t, db, id2).QrString; q == nil || *q == "" {
 		t.Error("QRIS transaction has no QR string")
 	}
-	if _, err := initiate(t, db, x, standardUser(t, db), "Basic", 1, "GOPAY"); err == nil {
+	if _, err := initiate(t, db, x, standardUser(t, db), "Basic", 1, "LINKAJA"); err == nil {
 		t.Error("a method that is not offered was accepted")
 	}
 }
