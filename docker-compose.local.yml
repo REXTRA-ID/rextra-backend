@@ -7,7 +7,7 @@ services:
     volumes:
       - .:/app
     ports:
-      - ${APP_PORT:-8000}:${APP_PORT:-8000}
+      - ${APP_PORT:-8080}:8080
     depends_on:
       - db
     env_file: .env.dev
@@ -25,6 +25,14 @@ services:
       - db-data:/var/lib/postgresql/data
     ports:
       - 5433:5432
+    networks:
+      - rextra-net
+  redis:
+    image: redis:latest
+    container_name: rextra-backend-redis-local
+    env_file: .env.dev
+    ports:
+      - 6379:6379
     networks:
       - rextra-net
 

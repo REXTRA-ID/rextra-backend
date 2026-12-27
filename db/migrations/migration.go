@@ -16,38 +16,126 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	//migrate table
 	if err := db.AutoMigrate(
 		&entity.User{},
+		&entity.KenaliDiriCategory{},
+		&entity.KenaliDiriHistory{},
 		&entity.SessionToken{},
 		&entity.Persona{},
-		&entity.Riasec{},
+		&entity.CareerPlan{},
+		&entity.PortfolioSemester{},
+		&entity.PortfolioActivity{},
+		// &entity.Riasec{},
+		&entity.RiasecCode{},
+		&entity.CareerProfileTestSession{},
+		&entity.UserCareerProfile{},
+		&entity.RiasecQuestionSet{},
+		&entity.RiasecResponse{},
+		&entity.RiasecResult{},
+		&entity.IkigaiCandidateProfession{},
+		&entity.IkigaiResponse{},
+		&entity.IkigaiDimensionScore{},
+		&entity.IkigaiTotalScore{},
+
+		&entity.StudentFeedback{},
+		&entity.ExpertFeedback{},
+
+		&entity.KenaliDiriFeedback{},
+
+		&entity.CareerProfileFeedbackStudent{},
+		&entity.CareerProfileObstacleOption{},
+		&entity.CareerProfileFeedbackObstacle{},
+
+		&entity.CareerProfileFeedbackExpert{},
+		&entity.CareerProfileExpertObstacleOption{},
+		&entity.CareerProfileFeedbackExpertObstacle{},
+
 		&entity.CareerRecommendation{},
-		&entity.UserIkigai{},
-		&entity.UserRiasec{},
+		// &entity.UserIkigai{},
+		// &entity.UserRiasec{},
+		&entity.TokenBundlePackage{},
+		&entity.TokenLedger{},
+		&entity.TokenWallet{},
 		&entity.Voucher{},
+		&entity.TopupTransaction{},
+		&entity.CustomPricingTier{},
+		&entity.CustomPricingConfig{},
+
+		// Jelajah Profesi Level 1
+		&entity.ProfessionMainCategory{},
+		&entity.Skill{},
+		&entity.Tool{},
+		&entity.StudyProgram{},
+
+		// Jelajah Profesi Level 2
+		&entity.ProfessionSubCategory{},
+
+		// Jelajah Profesi Level 3
+		&entity.Profession{},
+
+		// Jelajah Profesi Level 4
+		&entity.ProfessionAlias{},
+		&entity.ProfessionActivity{},
+		&entity.ProfessionMarketInsight{},
+		&entity.ProfessionCareerPath{},
+
+		// Jelajah Profesi Level 5
+		&entity.ProfessionSkill{},
+		&entity.ProfessionTool{},
+		&entity.ProfessionStudyProgram{},
+
+		// Membership
+		&entity.PlanDuration{},
+		&entity.MembershipPlans{},
+		&entity.Memberships{},
+
+		// Redemption Code
+		&entity.RedemptionCode{},
+
+		// Transaction
+		&entity.PaymentTransactions{},
+
+		// Poin Transaction
+		&entity.PoinTransactions{},
+
+		// Token Usage
+		&entity.TokenTransaction{},
+		&entity.TokenUsageHistory{},
+
+		// Promo Code (Sekarang Discounts)
+		&entity.Discounts{},
+		&entity.DiscountRedemption{},
+
+		// Hak Akses (Access Rights)
+		&entity.Feature{},
+		&entity.SubFeature{},
+		&entity.ActionCategory{},
+		&entity.Entitlement{},
+		&entity.DurationAccessMapping{},
+
+		// Jelajah Profesi Level 6 (User Relations)
+		&entity.UserFavoriteProfession{},
 	); err != nil {
 		return err
 	}
 
-	SeedVouchers(db)
+	mylog.Infof("Migration completed successfully")
+
+	mylog.Infof("Adding feedback indexes...")
+	if err := AddFeedbackIndexes(db); err != nil {
+		return err
+	}
+
+	mylog.Infof("Adding feedback constraints...")
+	if err := AddFeedbackConstraints(db); err != nil {
+		return err
+	}
+
+	mylog.Infof("Adding jelajah profesi constraints...")
+	if err := AddJelajahProfesiConstraints(db); err != nil {
+		return err
+	}
 
 	return nil
-}
-
-func SeedVouchers(db *gorm.DB) {
-	var count int64
-	db.Model(&entity.Voucher{}).Count(&count)
-	
-	if count == 0 {
-		mylog.Infof("Database empty for Vouchers! Running Auto-Seeder...")
-		vouchers := []entity.Voucher{
-			{Code: "REXTRA-TEST1", IsUsed: false},
-			{Code: "REXTRA-TEST2", IsUsed: false},
-			{Code: "REXTRA-TEST3", IsUsed: false},
-			{Code: "REXTRA-TEST4", IsUsed: false},
-			{Code: "REXTRA-TEST5", IsUsed: false},
-		}
-		db.Create(&vouchers)
-		mylog.Infof("Successfully seeded 5 testing vouchers!")
-	}
 }

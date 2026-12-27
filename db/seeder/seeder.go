@@ -11,6 +11,14 @@ import (
 func Seeding(db *gorm.DB) error {
 	seeders := []func(*gorm.DB) error{
 		seeds.SeederUser,
+		seeds.SeederMembershipPlan,
+		seeds.SeedPlanDurations,
+		seeds.SeedPromos,
+		seeds.SeedTokenBundles,
+		seeds.SeederRiasecCodes,
+		seeds.SeedKenaliDiriCategories,
+		seeds.SeedProfessionMainCategory,
+		seeds.SeedProfessionSubCategory,
 	}
 
 	fmt.Println(mylog.ColorizeInfo("\n=========== Start Seeding ==========="))

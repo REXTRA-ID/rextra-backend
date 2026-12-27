@@ -1,4 +1,4 @@
-﻿package myfirebase
+package myfirebase
 
 import (
 	"context"
@@ -12,8 +12,6 @@ import (
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
-"cloud.google.com/go/firestore"
-
 	"google.golang.org/api/option"
 )
 
@@ -48,6 +46,15 @@ func New() Firebase {
 	}
 
 	return Firebase{App: app}
+}
+
+// OptionalAuthClient returns the Firebase auth client, or nil when
+// FIREBASE_SERVICE_ACCOUNT_KEY is not set, so local runs work without Firebase.
+func OptionalAuthClient() (*auth.Client, error) {
+	if os.Getenv("FIREBASE_SERVICE_ACCOUNT_KEY") == "" {
+		return nil, nil
+	}
+	return New().GetClient()
 }
 
 func (f Firebase) GetClient() (*auth.Client, error) {
@@ -88,12 +95,4 @@ func GetGooglePhoneNumber(accessToken string) (string, error) {
 		return profile.PhoneNumbers[0].Value, nil
 	}
 	return "", nil
-}
-
-func (f Firebase) GetFirestoreClient(ctx context.Context) (*firestore.Client, error) {
-	client, err := f.App.Firestore(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return client, nil
 }

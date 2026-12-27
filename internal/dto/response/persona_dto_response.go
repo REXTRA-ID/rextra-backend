@@ -9,6 +9,7 @@ type (
 		PersonaStartedAt   string           `json:"persona_started_at"`
 		Progress           PersonaProgress  `json:"progress"`
 		Missions           []PersonaMission `json:"missions"`
+		CareerAspirations  []string         `json:"career_aspirations"`
 	}
 
 	GetPersonaResponse struct {
@@ -19,6 +20,7 @@ type (
 		PersonaStartedAt   string           `json:"persona_started_at"`
 		Progress           PersonaProgress  `json:"progress"`
 		Missions           []PersonaMission `json:"missions"`
+		CareerAspirations  []string         `json:"career_aspirations"`
 	}
 
 	MissionPersonaCompleteResponse struct {

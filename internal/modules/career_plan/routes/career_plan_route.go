@@ -1,0 +1,19 @@
+package routes
+
+import (
+	"rextra-backend/internal/middleware"
+	"rextra-backend/internal/modules/career_plan/controller"
+
+	"github.com/gin-gonic/gin"
+)
+
+func ServeCareerPlan(app *gin.Engine, c controller.CareerPlanController, m middleware.Middleware) {
+	r := app.Group("/api/v1/career-plans", m.Authenticate())
+	{
+		r.GET("", c.List)
+		r.POST("", c.Create)
+		r.GET("/:id", c.Get)
+		r.PUT("/:id", c.Update)
+		r.DELETE("/:id", c.Delete)
+	}
+}

@@ -6,7 +6,3 @@ logs/
 tests/
 
 .idea
-
-firebase-service-account.json
-
-credentials/

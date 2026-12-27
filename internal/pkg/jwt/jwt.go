@@ -1,6 +1,7 @@
 package myjwt
 
 import (
+	"context"
 	"errors"
 	myerror "rextra-backend/internal/pkg/error"
 
@@ -10,7 +11,31 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// Token purposes, stored in the "purpose" claim. Every endpoint that accepts a
+// token must check it, so an email link token can't be used as a login token or
+// to reset a password, and the other way round.
+const (
+	ClaimPurpose         = "purpose"
+	PurposeAccess        = "access"
+	PurposeVerifyEmail   = "verify_email"
+	PurposeResetPassword = "reset_password"
+)
+
+var errMissingSecret = errors.New("JWT_SECRET is not set")
+
+// CheckConfig reports whether the signing secret is configured. Call it at startup.
+func CheckConfig() error {
+	if getSecretKey() == "" {
+		return errMissingSecret
+	}
+	return nil
+}
+
 func GenerateToken(payload map[string]string, ExpiredAt time.Duration) (string, error) {
+	if getSecretKey() == "" {
+		return "", errMissingSecret
+	}
+
 	expiredAt := time.Now().Add(ExpiredAt).Unix()
 
 	claims := jwt.MapClaims{}
@@ -32,6 +57,10 @@ func GenerateToken(payload map[string]string, ExpiredAt time.Duration) (string, 
 }
 
 func GetPayloadInsideToken(tokenString string) (map[string]string, error) {
+	if getSecretKey() == "" {
+		return nil, errMissingSecret
+	}
+
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, jwt.ErrSignatureInvalid
@@ -84,14 +113,36 @@ func IsValid(tokenString string) (bool, error) {
 	return true, nil
 }
 
-func getSecretKey() string {
-	secretKey := os.Getenv("JWT_SECRET")
-	if secretKey == "" {
-		secretKey = "Template"
+// GetPayloadForPurpose parses the token and also requires its "purpose" claim to match.
+func GetPayloadForPurpose(tokenString, purpose string) (map[string]string, error) {
+	payload, err := GetPayloadInsideToken(tokenString)
+	if err != nil {
+		return nil, err
 	}
-	return secretKey
+	if payload[ClaimPurpose] != purpose {
+		return nil, myerror.InvalidToken()
+	}
+	return payload, nil
+}
+
+func getSecretKey() string {
+	return os.Getenv("JWT_SECRET")
 }
 
 func getIssuer() string {
 	return os.Getenv("APP_NAME")
+}
+
+type tokenCtxKey struct{}
+
+// ContextWithToken stores the caller's raw access token, so services can pass
+// it on to other REXTRA services (such as REXTRA-AI) that verify it themselves.
+func ContextWithToken(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, tokenCtxKey{}, token)
+}
+
+// TokenFromContext returns the token stored by ContextWithToken, or "".
+func TokenFromContext(ctx context.Context) string {
+	token, _ := ctx.Value(tokenCtxKey{}).(string)
+	return token
 }

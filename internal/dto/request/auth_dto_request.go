@@ -5,7 +5,10 @@ type (
 		Fullname    string `json:"fullname" binding:"required"`
 		Email       string `json:"email" binding:"required,email"`
 		Password    string `json:"password" binding:"required"`
-		PhoneNumber string `json:"phone_number"`
+		PhoneNumber string `json:"phone_number" binding:"required"`
+		// Optional so older clients (web) can still register.
+		Institution string `json:"institution"`
+		Semester    *int   `json:"semester"`
 	}
 
 	LoginRequest struct {
@@ -30,15 +33,8 @@ type (
 	}
 
 	ChangePasswordRequest struct {
-		Email       string
-		NewPassword string `json:"new_password"`
-	}
-
-	RegisterAdminRequest struct {
-		Token       string `json:"token" binding:"required"`
-		Fullname    string `json:"fullname" binding:"required"`
-		Email       string `json:"email" binding:"required,email"`
-		Password    string `json:"password" binding:"required"`
-		PhoneNumber string `json:"phone_number"`
+		// Token is the reset-password token from the ?token= query string.
+		Token       string `json:"-"`
+		NewPassword string `json:"new_password" binding:"required,min=8,max=72"`
 	}
 )

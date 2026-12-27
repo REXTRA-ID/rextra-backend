@@ -1,19 +1,23 @@
 package entity
 
 import (
-	"github.com/google/uuid"
 	"time"
+
+	"github.com/google/uuid"
 )
 
+// Voucher is an access code an admin hands out; redeeming it once tops up
+// the redeemer's token wallet by TokenAmount.
 type Voucher struct {
-	ID        uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
-	Code      string     `json:"code" gorm:"uniqueIndex;not null"`
-	IsUsed    bool       `json:"is_used" gorm:"default:false;not null"`
-	UserID    *uuid.UUID `json:"user_id" gorm:"type:uuid"` // Nullable, set when used
-	UsedAt    *time.Time `json:"used_at"`                  // Nullable, set when used
-	Timestamp
+	ID          uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	Code        string     `json:"code" gorm:"type:varchar(40);not null;uniqueIndex"`
+	TokenAmount int64      `json:"token_amount" gorm:"not null"`
+	CreatedBy   uuid.UUID  `json:"created_by" gorm:"type:uuid;not null"`
+	RedeemedBy  *uuid.UUID `json:"redeemed_by" gorm:"type:uuid"`
+	RedeemedAt  *time.Time `json:"redeemed_at" gorm:"type:timestamptz"`
+	CreatedAt   time.Time  `json:"created_at" gorm:"not null;default:CURRENT_TIMESTAMP"`
 }
 
-func (v *Voucher) TableName() string {
+func (Voucher) TableName() string {
 	return "vouchers"
 }

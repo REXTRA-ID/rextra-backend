@@ -11,5 +11,7 @@ type (
 		Email       string `json:"email"`
 		PhoneNumber string `json:"phone_number"`
 		Role        string `json:"role"`
+		Institution string `json:"institution"`
+		Semester    *int   `json:"semester"`
 	}
 )
