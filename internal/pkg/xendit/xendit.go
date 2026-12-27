@@ -61,7 +61,7 @@ var Channels = []Channel{
 	{"CIMB_VIRTUAL_ACCOUNT", "CIMB Niaga Virtual Account", "Virtual Account", KindVA, 1, 50_000_000},
 	{"DANA", "DANA", "E-Wallet", KindEWallet, 100, 20_000_000},
 	{"SHOPEEPAY", "ShopeePay", "E-Wallet", KindEWallet, 1, 20_000_000},
-	{"LINKAJA", "LinkAja", "E-Wallet", KindEWallet, 1, 20_000_000},
+	// LINKAJA is not supported by Payments API v3 for Indonesia.
 }
 
 // FindChannel returns the channel with this code.

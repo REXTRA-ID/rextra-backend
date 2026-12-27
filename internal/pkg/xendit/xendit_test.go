@@ -33,3 +33,16 @@ func TestVirtualAccountShowsTheMerchantName(t *testing.T) {
 		t.Errorf("display_name = %v, want REXTRA", props["display_name"])
 	}
 }
+
+// Payments API v3 refuses LINKAJA for Indonesia ("API endpoint and method is
+// not supported for 'LINKAJA' channel code"), so it is not offered.
+func TestLinkAjaIsNotOffered(t *testing.T) {
+	if _, ok := FindChannel("LINKAJA"); ok {
+		t.Error("LINKAJA is offered although Xendit refuses it")
+	}
+	for _, c := range Channels {
+		if c.Code == "LINKAJA" {
+			t.Error("LINKAJA is in the channel list")
+		}
+	}
+}
