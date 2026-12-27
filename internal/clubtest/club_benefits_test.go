@@ -14,6 +14,7 @@ import (
 	entitlementRepo "rextra-backend/internal/modules/user_entitlement/repository"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // The dashboard groups a plan's entitlements under their feature, so the
@@ -52,14 +53,7 @@ func TestDashboardGroupsBenefitsByFeature(t *testing.T) {
 	must(t, db.Create(&entity.Memberships{UserID: u.ID, PlanName: entity.PlanNamePlus, PlanID: &plus.ID, DurationID: &monthly.ID,
 		IsActive: true, ExpiredAt: &exp, DurationMonths: &months, PaidCycleCount: 1}).Error)
 
-	svc := subSvc.NewUserMembershipService(
-		membershipRepo.NewUserMembershipRepository(db),
-		membershipRepo.NewMembershipPlanRepository(db),
-		userRepo.NewUserRepository(db),
-		entitlementRepo.NewUserEntitlementRepository(db),
-		tokenRepo.NewTokenWalletRepository(db),
-		personaRepo.NewPersona(db),
-	)
+	svc := newMembershipService(db)
 	res, err := svc.GetDashboard(context.Background(), u.ID.String())
 	if err != nil {
 		t.Fatal(err)
@@ -78,4 +72,15 @@ func must(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func newMembershipService(db *gorm.DB) subSvc.UserMembershipService {
+	return subSvc.NewUserMembershipService(
+		membershipRepo.NewUserMembershipRepository(db),
+		membershipRepo.NewMembershipPlanRepository(db),
+		userRepo.NewUserRepository(db),
+		entitlementRepo.NewUserEntitlementRepository(db),
+		tokenRepo.NewTokenWalletRepository(db),
+		personaRepo.NewPersona(db),
+	)
 }

@@ -29,6 +29,11 @@ type SubscriptionCycle struct {
 	EndDate   *time.Time `json:"end_date,omitempty"`
 
 	AmountPaid     int64  `json:"amount_paid" gorm:"not null;default:0"`
+	// Value is what the period itself cost: the membership price minus any
+	// promo, before switch credit and admin fee. Credit on a plan switch is
+	// the unused share of it.
+	Value         int64 `json:"value" gorm:"not null;default:0"`
+	TokensGranted int64 `json:"tokens_granted" gorm:"not null;default:0"`
 	PaymentChannel string `json:"payment_channel" gorm:"type:varchar(100)"`
 	TransactionID  string `json:"transaction_id" gorm:"type:varchar(100);index"`
 
@@ -69,4 +74,21 @@ func NewSubscriptionCycle(
 		Status:         CycleStatusActive,
 		CreatedAt:      time.Now().UTC(),
 	}
+}
+
+// Credit is the unused share of the period's value at now: all of it before
+// the period starts, none once it has ended.
+func (c SubscriptionCycle) Credit(now time.Time) int64 {
+	if c.Status != CycleStatusActive || c.EndDate == nil || c.Value <= 0 || !c.EndDate.After(now) {
+		return 0
+	}
+	total := c.EndDate.Sub(c.StartDate).Seconds()
+	if total <= 0 {
+		return 0
+	}
+	from := c.StartDate
+	if now.After(from) {
+		from = now
+	}
+	return int64(float64(c.Value) * c.EndDate.Sub(from).Seconds() / total)
 }

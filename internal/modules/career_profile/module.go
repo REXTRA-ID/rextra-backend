@@ -1,6 +1,7 @@
 package careerprofile
 
 import (
+	"net/http"
 	"os"
 	"strconv"
 	"time"
@@ -8,8 +9,11 @@ import (
 	"rextra-backend/internal/middleware"
 	personaRepo "rextra-backend/internal/modules/persona/repository"
 	personaService "rextra-backend/internal/modules/persona/service"
+	"rextra-backend/internal/modules/token/expiry"
+	"rextra-backend/internal/utils"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -21,7 +25,22 @@ func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware) {
 		ai = NewHTTPAIClient(base, timeoutFromEnv())
 	}
 	personas := personaService.NewPersona(personaRepo.NewPersona(db), db)
-	Register(server, NewController(ai, personas), mw.Authenticate(), mw.OnlyAllow("USER"))
+	Register(server, NewController(ai, personas), mw.Authenticate(), mw.OnlyAllow("USER"), expireTokens(db))
+}
+
+// expireTokens takes ended membership tokens out of the wallet before a
+// request that may spend tokens reaches the AI service.
+func expireTokens(db *gorm.DB) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if ctx.Request.Method != http.MethodGet {
+			if id, err := utils.GetUserIdFromCtx(ctx); err == nil {
+				if uid, err := uuid.Parse(id); err == nil {
+					_ = expiry.Sync(ctx.Request.Context(), db, uid, time.Now().UTC())
+				}
+			}
+		}
+		ctx.Next()
+	}
 }
 
 func timeoutFromEnv() time.Duration {

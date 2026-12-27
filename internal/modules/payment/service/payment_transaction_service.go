@@ -1,6 +1,7 @@
 package service
 
 import (
+	"rextra-backend/internal/modules/token/expiry"
 	"os"
 	"context"
 	"errors"
@@ -168,6 +169,9 @@ func (s *paymentTransactionService) HandleCallback(ctx context.Context, incoming
 	return err
 }
 
+// pointRate is the purchase reward: 1 poin per Rp1.000 paid (RFS F.2).
+const pointRate = 1000
+
 func (s *paymentTransactionService) handlePaidCallback(ctx context.Context, trx entity.PaymentTransactions, payload dto_request.TripayCallbackRequest, rawBody []byte) error {
 	paidAt := time.Now().UTC()
 	if payload.PaidAt != nil { paidAt = time.Unix(*payload.PaidAt, 0).UTC() }
@@ -189,12 +193,38 @@ func (s *paymentTransactionService) handlePaidCallback(ctx context.Context, trx 
 			membership.ID = uuid.New()
 		}
 
+		now := time.Now().UTC()
+		// Switching to another plan while a paid one runs: the unused value
+		// was credited at checkout, so the old periods close now and their
+		// unused tokens end with them.
+		switching := !isNew && membership.IsActive && membership.PlanName != plan.PlanName &&
+			membership.PlanName != entity.PlanNameStandard && membership.PlanName != entity.PlanNameStarter &&
+			membership.ExpiredAt != nil && membership.ExpiredAt.After(now)
+		if err := expiry.SyncTx(tx, trx.UserID, now); err != nil { return fmt.Errorf("failed sync tokens: %v", err) }
+		if switching {
+			if err := tx.Model(&entity.SubscriptionCycle{}).Where("membership_id = ? AND status = ?", membership.ID, entity.CycleStatusActive).
+				Updates(map[string]any{"status": entity.CycleStatusCompleted, "end_date": now}).Error; err != nil { return fmt.Errorf("failed close periods: %v", err) }
+			if err := expiry.EndAll(tx, trx.UserID, now); err != nil { return fmt.Errorf("failed end tokens: %v", err) }
+		}
+
 		membership.Activate(&plan, &duration)
-		// Save a first membership now: the poin transaction and entitlement
-		// quotas below reference it by foreign key.
+		periodEnd := *membership.ExpiredAt
+		periodStart := periodEnd.AddDate(0, -duration.DurationMonths, 0)
+		// Save a first membership now: the poin transaction, token grant and
+		// entitlement quotas below reference it by foreign key.
 		if isNew {
 			if _, err := s.membershipRepo.Create(ctx, tx, membership); err != nil { return fmt.Errorf("failed create membership: %v", err) }
 		}
+
+		value := trx.SubtotalAmount - trx.TokenTopupPrice - trx.DiscountAmount
+		if value < 0 { value = 0 }
+		lastCycle, _ := s.cycleRepo.GetLastCycleNumber(ctx, tx, membership.ID)
+		cycle := entity.NewSubscriptionCycle(membership.ID, trx.DurationID, string(plan.PlanName), plan.TierLabel, duration.DurationMonths, periodStart, trx.TotalAmount, *trx.PaymentMethod, trx.TransactionID, lastCycle+1)
+		cycle.ID = uuid.New()
+		cycle.EndDate = &periodEnd
+		cycle.Value = value
+		cycle.TokensGranted = int64(duration.TokenAmount)
+		if _, err := s.cycleRepo.Create(ctx, tx, cycle); err != nil { return fmt.Errorf("failed create cycle: %v", err) }
 
 		if duration.TokenAmount > 0 {
 			wallet, err := s.tokenWalletRepo.GetOrCreateByUserID(ctx, tx, trx.UserID)
@@ -204,23 +234,24 @@ func (s *paymentTransactionService) handlePaidCallback(ctx context.Context, trx 
 			if _, err := s.tokenLedgerRepo.Create(ctx, tx, ledger); err != nil { return fmt.Errorf("failed create ledger: %v", err) }
 
 			if _, err := s.tokenWalletRepo.AddBalance(ctx, tx, trx.UserID, int64(duration.TokenAmount)); err != nil { return fmt.Errorf("failed add balance: %v", err) }
+			// Monthly tokens last the month, yearly ones the whole year.
+			if err := expiry.Grant(tx, trx.UserID, wallet.ID, membership.ID, &cycle.ID, int64(duration.TokenAmount), now, periodEnd); err != nil { return fmt.Errorf("failed grant tokens: %v", err) }
 			membership.CurrentTokenBalance += duration.TokenAmount
 		}
 
-		if duration.PointsActive && duration.PointsValue > 0 {
+		// Points follow what was actually paid for the membership: 1 poin
+		// per Rp1.000, after promo and switch credit, without admin fee.
+		paid := value - trx.DurationCredit
+		if points := int(paid / pointRate); duration.PointsActive && points > 0 {
 			poinBefore := membership.CurrentPoinBalance
-			membership.CurrentPoinBalance += duration.PointsValue
-			poinTrx := entity.NewPoinTransaction(trx.UserID, membership.ID, entity.PoinTypeEarn, entity.PoinSourceMembershipPurchase, poinBefore, duration.PointsValue, &trx.ID, "Poin membership")
+			membership.CurrentPoinBalance += points
+			poinTrx := entity.NewPoinTransaction(trx.UserID, membership.ID, entity.PoinTypeEarn, entity.PoinSourceMembershipPurchase, poinBefore, points, &trx.ID, "Poin membership")
 			if _, err := s.poinRepo.Create(ctx, tx, poinTrx); err != nil { return fmt.Errorf("failed create poin trx: %v", err) }
 		}
 
 		s.provisionEntitlementQuotas(ctx, tx, membership, duration)
 
 		if _, err := s.membershipRepo.Update(ctx, tx, membership); err != nil { return fmt.Errorf("failed update membership: %v", err) }
-
-		lastCycle, _ := s.cycleRepo.GetLastCycleNumber(ctx, tx, membership.ID)
-		cycle := entity.NewSubscriptionCycle(membership.ID, trx.DurationID, string(plan.PlanName), plan.TierLabel, duration.DurationMonths, paidAt, trx.TotalAmount, *trx.PaymentMethod, trx.TransactionID, lastCycle+1)
-		if _, err := s.cycleRepo.Create(ctx, tx, cycle); err != nil { return fmt.Errorf("failed create cycle: %v", err) }
 
 		return nil
 	})

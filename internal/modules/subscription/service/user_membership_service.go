@@ -208,6 +208,7 @@ func (s *userMembershipService) GetDashboard(ctx context.Context, userID string)
 	}
 
 	// 3. Get Real Token Balance
+	_ = s.tokenRepo.SyncExpiry(ctx, parsedUserID)
 	wallet, _ := s.tokenRepo.GetOrCreateByUserID(ctx, nil, parsedUserID)
 
 	// 4. Construct Dashboard Response

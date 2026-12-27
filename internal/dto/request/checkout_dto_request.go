@@ -8,7 +8,7 @@ type CheckoutPrepareRequest struct {
 type CheckoutCalculateRequest struct {
 	PlanID               string  `json:"plan_id" binding:"required"`
 	DurationID           string  `json:"duration_id" binding:"required"`
-	ChangeType           string  `json:"change_type" binding:"required,oneof=PEMBELIAN_BARU RENEWAL UPGRADE DOWNGRADE"`
+	ChangeType           string  `json:"change_type" binding:"omitempty,oneof=PEMBELIAN_BARU RENEWAL UPGRADE DOWNGRADE"`
 	TokenBundlePackageID *string `json:"token_bundle_package_id"`
 	PromoCode            *string `json:"promo_code"`
 	UseCredit            bool    `json:"use_credit"`
@@ -17,7 +17,7 @@ type CheckoutCalculateRequest struct {
 type CheckoutInitiateRequest struct {
 	PlanID               string  `json:"plan_id" binding:"required"`
 	DurationID           string  `json:"duration_id" binding:"required"`
-	ChangeType           string  `json:"change_type" binding:"required,oneof=PEMBELIAN_BARU RENEWAL UPGRADE DOWNGRADE"`
+	ChangeType           string  `json:"change_type" binding:"omitempty,oneof=PEMBELIAN_BARU RENEWAL UPGRADE DOWNGRADE"`
 	TokenBundlePackageID *string `json:"token_bundle_package_id"`
 	PromoCode            *string `json:"promo_code"`
 	UseCredit            bool    `json:"use_credit"`

@@ -120,6 +120,7 @@ func Migrate(db *gorm.DB) error {
 		// Written when a Rextra Club payment succeeds.
 		&entity.SubscriptionCycle{},
 		&entity.UserEntitlementQuota{},
+		&entity.TokenGrant{},
 	); err != nil {
 		return err
 	}

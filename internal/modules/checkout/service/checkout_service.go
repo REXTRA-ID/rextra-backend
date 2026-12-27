@@ -177,18 +177,14 @@ func (s *checkoutService) Calculate(ctx context.Context, userID uuid.UUID, req d
 		if err != nil { promoErrMsg = err.Error() } else { discountAmount = discount; promoApplied = true; promoCode = *req.PromoCode }
 	}
 
-	var durationCredit int64
-	var remainingDays int
-	var creditAvailable int64
-	changeType := entity.ChangeType(req.ChangeType)
-	if (changeType == entity.ChangeTypeUpgrade || changeType == entity.ChangeTypeDowngrade) && req.UseCredit {
-		membership, err := s.repo.GetMembershipByUserID(ctx, nil, userID)
-		if err == nil && membership.IsActive && membership.Duration != nil {
-			remainingDays = membership.RemainingDays()
-			creditAvailable = membership.Duration.CalculateCredit(remainingDays)
-			durationCredit = creditAvailable
-		}
-	}
+	// The server decides what the purchase is and, for a plan switch, the
+	// credit; the client's change_type and use_credit are not trusted.
+	quote, err := QuoteChange(ctx, s.db, userID, planDuration, time.Now().UTC())
+	if errors.Is(err, ErrCreditCoversPrice) { return dto_response.CheckoutCalculateResponse{}, myerror.New(err.Error(), myerror.Error_InvalidRequest) }
+	if err != nil { return dto_response.CheckoutCalculateResponse{}, myerror.DatabaseError(err) }
+	durationCredit := quote.Credit
+	remainingDays := quote.RemainingDays
+	creditAvailable := quote.Credit
 
 	total := subtotal - discountAmount - durationCredit
 	if total < 0 { total = 0 }
@@ -216,8 +212,10 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 	membership, err := s.repo.GetMembershipByUserID(ctx, nil, userID)
 	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
 
-	changeType := entity.ChangeType(req.ChangeType)
-	if err := validateChangeType(changeType, membership); err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.New(err.Error(), myerror.Error_InvalidRequest) }
+	quote, err := QuoteChange(ctx, s.db, userID, planDuration, time.Now().UTC())
+	if errors.Is(err, ErrCreditCoversPrice) { return dto_response.CheckoutInitiateResponse{}, myerror.New(err.Error(), myerror.Error_InvalidRequest) }
+	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
+	changeType := quote.ChangeType
 
 	membershipPrice := planDuration.FinalPrice
 	var tokenBundlePackageID *uuid.UUID
@@ -243,13 +241,7 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 		appliedPromoCode = req.PromoCode
 	}
 
-	var durationCredit int64
-	if (changeType == entity.ChangeTypeUpgrade || changeType == entity.ChangeTypeDowngrade) && req.UseCredit {
-		if membership.IsActive && membership.Duration != nil {
-			remainingDays := membership.RemainingDays()
-			durationCredit = membership.Duration.CalculateCredit(remainingDays)
-		}
-	}
+	durationCredit := quote.Credit
 
 	total := subtotal - discountAmount - durationCredit
 	if total < 0 { total = 0 }

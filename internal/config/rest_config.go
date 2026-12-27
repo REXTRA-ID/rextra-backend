@@ -2,11 +2,13 @@ package config
 
 import (
 	"context"
+	"time"
 	"fmt"
 	"rextra-backend/db"
 
 	"rextra-backend/internal/middleware"
 	"rextra-backend/internal/modules/access_check"
+	"rextra-backend/internal/modules/token/expiry"
 	action_category "rextra-backend/internal/modules/action_category"
 	"rextra-backend/internal/modules/auth"
 	"rextra-backend/internal/modules/checkout"
@@ -83,6 +85,15 @@ func NewRest() RestConfig {
 	payment.InitModule(server, db, middleware, &tripayClient)
 	subscription.InitModule(server, db, middleware)
 	
+	// Membership tokens end with their period; reads also expire them, this
+	// catches users who do not open the app.
+	go func() {
+		for {
+			_ = expiry.SweepDue(context.Background(), db, time.Now().UTC())
+			time.Sleep(time.Hour)
+		}
+	}()
+
 	// 5. Initialize User Services
 	access_check.NewAccessCheckService(db, tokenRepo.NewTokenWalletRepository(db), tokenRepo.NewTokenLedgerRepository(db))
 	
