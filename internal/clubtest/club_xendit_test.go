@@ -194,3 +194,24 @@ func TestEveryChannelChargesTheAdminFee(t *testing.T) {
 		}
 	}
 }
+
+func TestInitiateWorksBeforeTheMembershipRowExists(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	x := &fakeXendit{}
+	id, err := initiate(t, db, x, u, "Basic", 1, "QRIS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trx := trxByID(t, db, id)
+	if trx.MembershipID != nil || trx.TotalAmount != 33500 {
+		t.Errorf("transaction membership %v total %d, want none and 33500", trx.MembershipID, trx.TotalAmount)
+	}
+	t.Setenv("APP_MODE", "development")
+	must(t, newPaymentServiceWith(db, nil).SimulatePayment(context.Background(), id))
+	var m entity.Memberships
+	must(t, db.Where("user_id = ?", u.ID).First(&m).Error)
+	if m.PlanName != entity.PlanNameBasic {
+		t.Errorf("plan after paying = %s, want Basic", m.PlanName)
+	}
+}

@@ -218,8 +218,11 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 	if err != nil || !planDuration.IsActive { return dto_response.CheckoutInitiateResponse{}, myerror.RecordNotFound("plan duration") }
 	if planDuration.PlanID != parsedPlanID { return dto_response.CheckoutInitiateResponse{}, myerror.InvalidRequest(fmt.Errorf("duration does not belong to this plan")) }
 
+	// A new account has no membership row until it is first read or paid;
+	// the payment creates it.
 	membership, err := s.repo.GetMembershipByUserID(ctx, nil, userID)
-	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
+	hasMembership := err == nil
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
 
 	quote, err := QuoteChange(ctx, s.db, userID, planDuration, time.Now().UTC())
 	if errors.Is(err, ErrCreditCoversPrice) { return dto_response.CheckoutInitiateResponse{}, myerror.New(err.Error(), myerror.Error_InvalidRequest) }
@@ -276,13 +279,15 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 
 	var fromPlan *string
 	var fromDurationMonths *int
-	if membership.IsActive && membership.PlanName != entity.PlanName(entity.PLANSTARTER) {
+	var membershipID *uuid.UUID
+	if hasMembership { membershipID = &membership.ID }
+	if hasMembership && membership.IsActive && membership.PlanName != entity.PlanName(entity.PLANSTARTER) {
 		fp := string(membership.PlanName); fromPlan = &fp
 		fromDurationMonths = membership.DurationMonths
 	}
 
 	newTrx := entity.NewPaymentTransaction(
-		transactionID, userID, &membership.ID, changeType, fromPlan, string(planDuration.Plan.PlanName), fromDurationMonths, planDuration.DurationMonths,
+		transactionID, userID, membershipID, changeType, fromPlan, string(planDuration.Plan.PlanName), fromDurationMonths, planDuration.DurationMonths,
 		&parsedPlanID, &parsedDurationID, tokenBundlePackageID, tokenTopupAmount, tokenTopupPrice, subtotal, discountAmount, durationCredit, AdminFee, amount,
 		appliedPromoCode, req.PaymentMethod, merchantRef, user.Fullname, user.Email, items, &expiresAt,
 	)
