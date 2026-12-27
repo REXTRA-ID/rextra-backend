@@ -196,6 +196,8 @@ func TestClaimStarterRefusedAfterClubPurchase(t *testing.T) {
 	}
 }
 
+// A paid plan falls back to Standard once the 7-day grace after its end is
+// over (during the grace week it can still be renewed).
 func TestExpiredPaidPlanFallsBackToStandard(t *testing.T) {
 	db := testDB(t)
 	svc := newService(db)
@@ -205,7 +207,7 @@ func TestExpiredPaidPlanFallsBackToStandard(t *testing.T) {
 	}
 	var basic entity.MembershipPlans
 	db.Where("plan_name = ?", entity.PlanNameBasic).First(&basic)
-	past := time.Now().Add(-time.Hour)
+	past := time.Now().Add(-entity.GracePeriod - time.Hour)
 	months := 1
 	if err := db.Model(&entity.Memberships{}).Where("user_id = ?", user).Updates(map[string]any{
 		"plan_name": entity.PlanNameBasic, "plan_id": basic.ID, "expired_at": past, "duration_months": months, "paid_cycle_count": 1,

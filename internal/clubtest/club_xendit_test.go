@@ -87,12 +87,13 @@ func TestInitiateCreatesXenditRequestForTheChosenMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(x.created) != 1 || x.created[0].Amount != 300000 || x.created[0].ReferenceID != id || x.created[0].Channel.Code != "BRI_VIRTUAL_ACCOUNT" {
+	// The user pays the plan price plus the Rp3.500 admin fee.
+	if len(x.created) != 1 || x.created[0].Amount != 303500 || x.created[0].ReferenceID != id || x.created[0].Channel.Code != "BRI_VIRTUAL_ACCOUNT" {
 		t.Fatalf("xendit request = %+v", x.created)
 	}
 	trx := trxByID(t, db, id)
 	if trx.PaymentStatus != entity.PaymentStatusPending || trx.PaymentProvider != entity.PaymentProviderXendit ||
-		trx.PaymentExternalID != "pr-"+id || trx.PayCode == nil || *trx.PayCode != "8808123456789" || trx.AdminFee != 0 || trx.TotalAmount != 300000 {
+		trx.PaymentExternalID != "pr-"+id || trx.PayCode == nil || *trx.PayCode != "8808123456789" || trx.AdminFee != 3500 || trx.TotalAmount != 303500 {
 		t.Errorf("transaction = %+v", trx)
 	}
 
@@ -175,5 +176,21 @@ func TestCancelAfterPaymentAtXenditActivatesInstead(t *testing.T) {
 	must(t, svc.Cancel(context.Background(), u2.ID, id2, dto_request.CheckoutCancelRequest{CancelReason: "NOT_NOW"}))
 	if len(x.cancelled) != 1 || x.cancelled[0] != "pr-"+id2 {
 		t.Errorf("xendit cancel calls = %v", x.cancelled)
+	}
+}
+
+func TestEveryChannelChargesTheAdminFee(t *testing.T) {
+	db := setup(t)
+	channels, err := checkout.NewService(db, &fakeXendit{}, nil).GetPaymentChannels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(channels) == 0 {
+		t.Fatal("no channels")
+	}
+	for _, c := range channels {
+		if c.AdminFee != 3500 {
+			t.Errorf("%s admin fee = %d, want 3500", c.Code, c.AdminFee)
+		}
 	}
 }

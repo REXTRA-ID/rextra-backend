@@ -128,7 +128,7 @@ func TestSwitchIsRefusedWhenCreditCoversThePrice(t *testing.T) {
 	}
 }
 
-func TestPaidUpgradeClosesOldPeriodAndExpiresItsTokens(t *testing.T) {
+func TestPaidUpgradeClosesOldPeriodAndKeepsItsTokens(t *testing.T) {
 	db := setup(t)
 	u := standardUser(t, db)
 	pay(t, db, u, "Basic", 1, entity.ChangeTypeNewPurchase, 0)
@@ -153,14 +153,27 @@ func TestPaidUpgradeClosesOldPeriodAndExpiresItsTokens(t *testing.T) {
 	if q2, _ := quote(t, db, u, "Max", 1); q2.Credit > 45000 {
 		t.Errorf("credit after upgrade = %d, want at most the new month's 45000", q2.Credit)
 	}
-	var wallet entity.TokenWallet
-	must(t, db.Where("user_id = ?", u.ID).First(&wallet).Error)
-	if wallet.Balance != 5 {
-		t.Errorf("tokens = %d, want 5 (Basic's 3 expired at the switch)", wallet.Balance)
+	if b := balance(t, db, u); b != 8 {
+		t.Errorf("tokens = %d, want 8: Basic's 3 stay and Plus adds 5", b)
 	}
 	// Points follow what was actually paid for the membership.
 	if want := int((45000 - q.Credit) / 1000); m.CurrentPoinBalance != 30+want {
 		t.Errorf("poin = %d, want %d", m.CurrentPoinBalance, 30+want)
+	}
+}
+
+func TestDowngradeKeepsTokens(t *testing.T) {
+	db := setup(t)
+	u := standardUser(t, db)
+	pay(t, db, u, "Max", 1, entity.ChangeTypeNewPurchase, 0)
+	age(t, db, u, 15)
+	q, err := quote(t, db, u, "Basic", 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pay(t, db, u, "Basic", 12, entity.ChangeTypeDowngrade, q.Credit)
+	if b := balance(t, db, u); b != 46 {
+		t.Errorf("tokens = %d, want 46: Max's 10 stay and Basic yearly adds 36", b)
 	}
 }
 
@@ -192,72 +205,55 @@ func balance(t *testing.T, db *gorm.DB, u entity.User) int64 {
 	return w.Balance
 }
 
-func TestMonthlyTokensExpireAtPeriodEndButVoucherTokensStay(t *testing.T) {
+func TestMembershipTokensDoNotExpire(t *testing.T) {
 	db := setup(t)
 	u := standardUser(t, db)
 	topup(t, db, u, 5)
 	pay(t, db, u, "Basic", 1, entity.ChangeTypeNewPurchase, 0)
-	// One token spent by the AI service (it writes only the ledger and
-	// balance) while the month runs; the month is then moved into the past.
 	ledgerOut(t, db, u, 1, entity.SourceTypeUsage, time.Now().UTC().AddDate(0, 0, -20))
 	age(t, db, u, 31)
-
 	must(t, expiry.Sync(context.Background(), db, u.ID, time.Now().UTC()))
-	if b := balance(t, db, u); b != 5 {
-		t.Errorf("balance = %d, want 5: the 2 unused Basic tokens expire, the voucher's 5 stay", b)
+	must(t, expiry.SweepDue(context.Background(), db, time.Now().UTC()))
+	if b := balance(t, db, u); b != 7 {
+		t.Errorf("balance a month later = %d, want 7: no token expires", b)
 	}
-	must(t, expiry.Sync(context.Background(), db, u.ID, time.Now().UTC()))
-	if b := balance(t, db, u); b != 5 {
-		t.Errorf("second sync changed balance to %d", b)
-	}
-	var expired int64
-	db.Model(&entity.TokenLedger{}).Where("source_type = ?", entity.SourceTypeExpired).
-		Joins("JOIN token_wallet w ON w.id = token_ledger.wallet_id").Where("w.user_id = ?", u.ID).Count(&expired)
-	if expired != 1 {
-		t.Errorf("expired ledger rows = %d, want 1", expired)
-	}
-}
 
-func TestUsageSpendsExpiringTokensFirst(t *testing.T) {
-	db := setup(t)
-	u := standardUser(t, db)
-	topup(t, db, u, 5)
-	pay(t, db, u, "Basic", 1, entity.ChangeTypeNewPurchase, 0)
-	ledgerOut(t, db, u, 4, entity.SourceTypeUsage, time.Now().UTC().AddDate(0, 0, -20))
-	age(t, db, u, 31)
-
-	must(t, expiry.Sync(context.Background(), db, u.ID, time.Now().UTC()))
-	if b := balance(t, db, u); b != 4 {
-		t.Errorf("balance = %d, want 4: the 4 spent came from Basic's 3 first, nothing left to expire", b)
+	u2 := standardUser(t, db)
+	pay(t, db, u2, "Plus", 12, entity.ChangeTypeNewPurchase, 0)
+	age(t, db, u2, 400)
+	must(t, expiry.Sync(context.Background(), db, u2.ID, time.Now().UTC()))
+	if b := balance(t, db, u2); b != 60 {
+		t.Errorf("balance after the year = %d, want 60", b)
 	}
-}
-
-func TestYearlyTokensLastTheWholeYear(t *testing.T) {
-	db := setup(t)
-	u := standardUser(t, db)
-	pay(t, db, u, "Plus", 12, entity.ChangeTypeNewPurchase, 0)
-	age(t, db, u, 200)
-	must(t, expiry.Sync(context.Background(), db, u.ID, time.Now().UTC()))
-	if b := balance(t, db, u); b != 60 {
-		t.Errorf("balance after 200 days = %d, want 60", b)
-	}
-	age(t, db, u, 170)
-	must(t, expiry.Sync(context.Background(), db, u.ID, time.Now().UTC()))
-	if b := balance(t, db, u); b != 0 {
-		t.Errorf("balance after the year = %d, want 0", b)
-	}
-}
-
-func TestDashboardShowsBalanceAfterExpiry(t *testing.T) {
-	db := setup(t)
-	u := standardUser(t, db)
-	pay(t, db, u, "Basic", 1, entity.ChangeTypeNewPurchase, 0)
-	age(t, db, u, 31)
-	res, err := newMembershipService(db).GetDashboard(context.Background(), u.ID.String())
+	res, err := newMembershipService(db).GetDashboard(context.Background(), u2.ID.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Wallet.TokenBalance != 0 {
-		t.Errorf("dashboard tokens = %d, want 0 once the month is over", res.Wallet.TokenBalance)
+	if res.Wallet.TokenBalance != 60 {
+		t.Errorf("dashboard tokens = %d, want 60", res.Wallet.TokenBalance)
+	}
+}
+
+// The expiry mechanism stays available for a later rule: a grant that is
+// given an end date still spends first and expires its unused part.
+func TestGrantedTokensWithAnEndDateSpendFirstThenExpire(t *testing.T) {
+	db := setup(t)
+	u := standardUser(t, db)
+	topup(t, db, u, 5)
+	var m entity.Memberships
+	must(t, db.Where("user_id = ?", u.ID).First(&m).Error)
+	var w entity.TokenWallet
+	must(t, db.Where("user_id = ?", u.ID).First(&w).Error)
+	start := time.Now().UTC().AddDate(0, 0, -31)
+	must(t, db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&w).Update("balance", w.Balance+3).Error; err != nil {
+			return err
+		}
+		return expiry.Grant(tx, u.ID, w.ID, m.ID, nil, 3, start, start.AddDate(0, 1, 0))
+	}))
+	ledgerOut(t, db, u, 1, entity.SourceTypeUsage, start.AddDate(0, 0, 10))
+	must(t, expiry.Sync(context.Background(), db, u.ID, time.Now().UTC()))
+	if b := balance(t, db, u); b != 5 {
+		t.Errorf("balance = %d, want 5: 1 spent from the grant, its other 2 expired", b)
 	}
 }

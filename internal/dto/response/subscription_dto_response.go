@@ -9,6 +9,8 @@ type GetUserMembershipResponse struct {
 	DurationMonths *int   `json:"duration_months,omitempty"`
 	StartedAt *string `json:"started_at,omitempty"`
 	ExpiredAt *string `json:"expired_at,omitempty"`
+	// Set while a paid plan has ended but can still be renewed (7 days).
+	GraceUntil *string `json:"grace_until,omitempty"`
 	RemainingDays int `json:"remaining_days"`
 	IsActive  bool `json:"is_active"`
 	AutoRenew bool `json:"auto_renew"`

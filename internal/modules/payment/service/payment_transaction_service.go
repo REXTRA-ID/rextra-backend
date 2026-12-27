@@ -120,6 +120,10 @@ func (s *paymentTransactionService) settlePaid(ctx context.Context, transactionI
 	})
 }
 
+// membershipTokensExpire: membership tokens have no end date for now (user's
+// decision, 2026-12-28). Set to true to make them last only their period.
+const membershipTokensExpire = false
+
 func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.DB, trx entity.PaymentTransactions, paidAt time.Time, rawBody []byte) error {
 		trx.MarkPaid(paidAt, rawBody)
 		if _, err := s.paymentRepo.Update(ctx, tx, trx); err != nil { return err }
@@ -139,8 +143,8 @@ func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.D
 
 		now := time.Now().UTC()
 		// Switching to another plan while a paid one runs: the unused value
-		// was credited at checkout, so the old periods close now and their
-		// unused tokens end with them.
+		// was credited at checkout, so the old periods close now. Their
+		// tokens stay in the wallet (membership tokens do not expire).
 		switching := !isNew && membership.IsActive && membership.PlanName != plan.PlanName &&
 			membership.PlanName != entity.PlanNameStandard && membership.PlanName != entity.PlanNameStarter &&
 			membership.ExpiredAt != nil && membership.ExpiredAt.After(now)
@@ -148,7 +152,6 @@ func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.D
 		if switching {
 			if err := tx.Model(&entity.SubscriptionCycle{}).Where("membership_id = ? AND status = ?", membership.ID, entity.CycleStatusActive).
 				Updates(map[string]any{"status": entity.CycleStatusCompleted, "end_date": now}).Error; err != nil { return fmt.Errorf("failed close periods: %v", err) }
-			if err := expiry.EndAll(tx, trx.UserID, now); err != nil { return fmt.Errorf("failed end tokens: %v", err) }
 		}
 
 		membership.Activate(&plan, &duration)
@@ -178,8 +181,9 @@ func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.D
 			if _, err := s.tokenLedgerRepo.Create(ctx, tx, ledger); err != nil { return fmt.Errorf("failed create ledger: %v", err) }
 
 			if _, err := s.tokenWalletRepo.AddBalance(ctx, tx, trx.UserID, int64(duration.TokenAmount)); err != nil { return fmt.Errorf("failed add balance: %v", err) }
-			// Monthly tokens last the month, yearly ones the whole year.
-			if err := expiry.Grant(tx, trx.UserID, wallet.ID, membership.ID, &cycle.ID, int64(duration.TokenAmount), now, periodEnd); err != nil { return fmt.Errorf("failed grant tokens: %v", err) }
+			if membershipTokensExpire {
+				if err := expiry.Grant(tx, trx.UserID, wallet.ID, membership.ID, &cycle.ID, int64(duration.TokenAmount), now, periodEnd); err != nil { return fmt.Errorf("failed grant tokens: %v", err) }
+			}
 			membership.CurrentTokenBalance += duration.TokenAmount
 		}
 

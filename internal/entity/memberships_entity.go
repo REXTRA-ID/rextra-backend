@@ -109,6 +109,29 @@ func (m *Memberships) Deactivate(fallbackPlanID uuid.UUID, fallbackPlanName Plan
 	m.UpdatedAt = now
 }
 
+// GracePeriod: after a paid plan ends it can still be renewed for 7 days;
+// after that the account is back on Standard and has to subscribe again.
+const GracePeriod = 7 * 24 * time.Hour
+
+func isPaidPlanName(p PlanName) bool {
+	return p != PlanNameStandard && p != PlanNameStarter
+}
+
+// GraceEndsAt is the last moment an ended paid plan can be renewed.
+func (m *Memberships) GraceEndsAt() *time.Time {
+	if !isPaidPlanName(m.PlanName) || m.ExpiredAt == nil {
+		return nil
+	}
+	end := m.ExpiredAt.Add(GracePeriod)
+	return &end
+}
+
+// InGrace: the paid plan has ended but can still be renewed.
+func (m *Memberships) InGrace(now time.Time) bool {
+	end := m.GraceEndsAt()
+	return end != nil && !now.Before(*m.ExpiredAt) && now.Before(*end)
+}
+
 func (m *Memberships) RemainingDays() int {
 	if m.ExpiredAt == nil {
 		return 0

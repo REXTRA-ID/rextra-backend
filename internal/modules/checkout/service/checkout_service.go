@@ -263,13 +263,12 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 
 	channel, ok := xendit.FindChannel(req.PaymentMethod)
 	if !ok { return dto_response.CheckoutInitiateResponse{}, myerror.New("metode pembayaran tidak tersedia", myerror.Error_InvalidRequest) }
-	if total < channel.Min || total > channel.Max {
+	amount := total + AdminFee
+	if amount < channel.Min || amount > channel.Max {
 		return dto_response.CheckoutInitiateResponse{}, myerror.New(fmt.Sprintf("%s hanya untuk pembayaran Rp%d sampai Rp%d", channel.Name, channel.Min, channel.Max), myerror.Error_InvalidRequest)
 	}
 	if s.gateway == nil || !s.gateway.Configured() { return dto_response.CheckoutInitiateResponse{}, myerror.New("pembayaran belum tersedia, coba lagi nanti", myerror.SystemError) }
 
-	// No admin fee is charged to the user.
-	const adminFee int64 = 0
 	merchantRef := transactionID
 	// E-wallets close sooner on Xendit's side (ShopeePay 30 min, OVO 15);
 	// the expiry Xendit reports replaces this one below.
@@ -284,7 +283,7 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 
 	newTrx := entity.NewPaymentTransaction(
 		transactionID, userID, &membership.ID, changeType, fromPlan, string(planDuration.Plan.PlanName), fromDurationMonths, planDuration.DurationMonths,
-		&parsedPlanID, &parsedDurationID, tokenBundlePackageID, tokenTopupAmount, tokenTopupPrice, subtotal, discountAmount, durationCredit, adminFee, total,
+		&parsedPlanID, &parsedDurationID, tokenBundlePackageID, tokenTopupAmount, tokenTopupPrice, subtotal, discountAmount, durationCredit, AdminFee, amount,
 		appliedPromoCode, req.PaymentMethod, merchantRef, user.Fullname, user.Email, items, &expiresAt,
 	)
 	// Save the pending row before asking Xendit, so a payment request never
@@ -293,7 +292,7 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
 
 	pr, err := s.gateway.CreatePaymentRequest(ctx, xendit.CreateRequest{
-		ReferenceID: transactionID, Amount: total, Channel: channel, CustomerName: user.Fullname,
+		ReferenceID: transactionID, Amount: amount, Channel: channel, CustomerName: user.Fullname,
 		Description: fmt.Sprintf("REXTRA Club %s %d bulan", planDuration.Plan.PlanName, planDuration.DurationMonths),
 		ExpiresAt: expiresAt, ReturnURL: returnURL(),
 	})
@@ -395,11 +394,15 @@ func (s *checkoutService) GetTransactions(ctx context.Context, userID uuid.UUID,
 	return res, total, nil
 }
 
+// AdminFee is added to every payment, whatever the method (user's decision,
+// 2026-12-28).
+const AdminFee int64 = 3500
+
 func (s *checkoutService) GetPaymentChannels(ctx context.Context) ([]dto_response.PaymentChannelResponse, error) {
 	if s.gateway == nil || !s.gateway.Configured() { return []dto_response.PaymentChannelResponse{}, nil }
 	res := make([]dto_response.PaymentChannelResponse, 0, len(xendit.Channels))
 	for _, ch := range xendit.Channels {
-		res = append(res, dto_response.PaymentChannelResponse{Code: ch.Code, Name: ch.Name, Group: ch.Group, AdminFee: 0, MinAmount: ch.Min, MaxAmount: ch.Max})
+		res = append(res, dto_response.PaymentChannelResponse{Code: ch.Code, Name: ch.Name, Group: ch.Group, AdminFee: AdminFee, MinAmount: ch.Min, MaxAmount: ch.Max})
 	}
 	return res, nil
 }

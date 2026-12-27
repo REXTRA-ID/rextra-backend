@@ -116,9 +116,13 @@ func (s *userMembershipService) currentMembership(ctx context.Context, userID uu
 	}
 	if err != nil { return entity.Memberships{}, myerror.DatabaseError(err) }
 
-	// Any plan with an end date (Starter trial or a paid Rextra Club plan)
-	// falls back to Standard once it has ended; paid history is kept.
-	if membership.PlanName != entity.PlanNameStandard && membership.ExpiredAt != nil && !time.Now().Before(*membership.ExpiredAt) {
+	// A Starter trial falls back to Standard once it has ended, a paid
+	// Rextra Club plan once its 7-day grace is over; paid history is kept.
+	ended := membership.ExpiredAt != nil && !time.Now().Before(*membership.ExpiredAt)
+	if grace := membership.GraceEndsAt(); grace != nil {
+		ended = !time.Now().Before(*grace)
+	}
+	if membership.PlanName != entity.PlanNameStandard && ended {
 		membership.PlanName = entity.PlanNameStandard
 		membership.PlanID = nil
 		if standard, perr := s.membershipPlanRepo.GetByPlanName(ctx, nil, entity.PlanNameStandard); perr == nil {
@@ -314,6 +318,7 @@ func toDetailResponse(m entity.Memberships) dto_response.GetUserMembershipRespon
 	if m.DurationMonths != nil { resp.DurationMonths = m.DurationMonths }
 	if m.StartedAt != nil { s := m.StartedAt.Format(time.RFC3339); resp.StartedAt = &s }
 	if m.ExpiredAt != nil { e := m.ExpiredAt.Format(time.RFC3339); resp.ExpiredAt = &e }
+	if m.InGrace(time.Now()) { g := m.GraceEndsAt().Format(time.RFC3339); resp.GraceUntil = &g }
 	return resp
 }
 

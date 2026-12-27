@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"rextra-backend/db/migrations"
 	"rextra-backend/db/seeder/seeds"
+	dto_response "rextra-backend/internal/dto/response"
 	"rextra-backend/internal/entity"
 	checkoutRepo "rextra-backend/internal/modules/checkout/repository"
 	membershipRepo "rextra-backend/internal/modules/membership/repository"
@@ -390,16 +392,19 @@ func TestWebhookIsRefusedWithoutConfiguredToken(t *testing.T) {
 	}
 }
 
-func TestCatalogTreatsEndedPaidPlanAsNewPurchase(t *testing.T) {
-	db := setup(t)
+func endedBasic(t *testing.T, db *gorm.DB, ago time.Duration) entity.User {
+	t.Helper()
 	u := newUser(t, db)
 	basic := plan(t, db, "Basic")
-	past := time.Now().Add(-time.Hour)
+	past := time.Now().Add(-ago)
 	months := 1
-	if err := db.Create(&entity.Memberships{UserID: u.ID, PlanName: entity.PlanNameBasic, PlanID: &basic.ID,
-		IsActive: true, ExpiredAt: &past, DurationMonths: &months, PaidCycleCount: 1}).Error; err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.Create(&entity.Memberships{UserID: u.ID, PlanName: entity.PlanNameBasic, PlanID: &basic.ID,
+		IsActive: true, ExpiredAt: &past, DurationMonths: &months, PaidCycleCount: 1}).Error)
+	return u
+}
+
+func catalog(t *testing.T, db *gorm.DB, u entity.User) dto_response.MembershipCatalogResponse {
+	t.Helper()
 	svc := membershipSvc.NewMembershipPlanService(
 		membershipRepo.NewMembershipPlanRepository(db),
 		membershipRepo.NewUserMembershipRepository(db),
@@ -409,6 +414,29 @@ func TestCatalogTreatsEndedPaidPlanAsNewPurchase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return res
+}
+
+func TestCatalogOffersRenewalDuringTheGraceWeek(t *testing.T) {
+	db := setup(t)
+	res := catalog(t, db, endedBasic(t, db, 2*24*time.Hour))
+	if res.CurrentContext == nil || !strings.Contains(res.CurrentContext.Message, "Perpanjang sebelum") {
+		t.Errorf("context = %+v, want the grace deadline", res.CurrentContext)
+	}
+	for _, p := range res.Plans {
+		want := "PEMBELIAN_BARU"
+		if p.PlanName == "Basic" {
+			want = "RENEWAL"
+		}
+		if p.CTA.ChangeType != want {
+			t.Errorf("%s CTA = %+v, want %s", p.PlanName, p.CTA, want)
+		}
+	}
+}
+
+func TestCatalogTreatsPlanPastTheGraceWeekAsNewPurchase(t *testing.T) {
+	db := setup(t)
+	res := catalog(t, db, endedBasic(t, db, 8*24*time.Hour))
 	if res.CurrentContext != nil {
 		t.Errorf("ended plan still described as current: %+v", res.CurrentContext)
 	}
@@ -416,5 +444,49 @@ func TestCatalogTreatsEndedPaidPlanAsNewPurchase(t *testing.T) {
 		if p.CTA.ChangeType != "PEMBELIAN_BARU" || p.CTA.IsCurrent {
 			t.Errorf("%s CTA = %+v, want a new purchase", p.PlanName, p.CTA)
 		}
+	}
+}
+
+func TestRenewingInTheGraceWeekKeepsThePlan(t *testing.T) {
+	db := setup(t)
+	u := standardUser(t, db)
+	pay(t, db, u, "Basic", 1, entity.ChangeTypeNewPurchase, 0)
+	age(t, db, u, 33)
+
+	my, err := newMembershipService(db).GetMyMembership(context.Background(), u.ID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if my.PlanName != "Basic" || my.GraceUntil == nil {
+		t.Fatalf("membership in grace = %s, grace_until %v; want Basic with a deadline", my.PlanName, my.GraceUntil)
+	}
+	if q, _ := quote(t, db, u, "Basic", 1); q.ChangeType != entity.ChangeTypeRenewal || q.Credit != 0 {
+		t.Errorf("quote Basic in grace = %+v, want a renewal without credit", q)
+	}
+	if q, _ := quote(t, db, u, "Plus", 1); q.ChangeType != entity.ChangeTypeNewPurchase {
+		t.Errorf("quote Plus in grace = %+v, want a new purchase", q)
+	}
+	pay(t, db, u, "Basic", 1, entity.ChangeTypeRenewal, 0)
+	var m entity.Memberships
+	must(t, db.Where("user_id = ?", u.ID).First(&m).Error)
+	if m.PlanName != entity.PlanNameBasic || m.ExpiredAt.Sub(time.Now().AddDate(0, 1, 0)).Abs() > time.Hour || m.PaidCycleCount != 2 {
+		t.Errorf("after renewal: %s until %v, cycles %d", m.PlanName, m.ExpiredAt, m.PaidCycleCount)
+	}
+}
+
+func TestPlanReturnsToStandardAfterTheGraceWeek(t *testing.T) {
+	db := setup(t)
+	u := standardUser(t, db)
+	pay(t, db, u, "Basic", 1, entity.ChangeTypeNewPurchase, 0)
+	age(t, db, u, 39)
+	my, err := newMembershipService(db).GetMyMembership(context.Background(), u.ID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if my.PlanName != "Standard" || my.GraceUntil != nil {
+		t.Errorf("membership = %s (grace %v), want Standard", my.PlanName, my.GraceUntil)
+	}
+	if q, _ := quote(t, db, u, "Basic", 1); q.ChangeType != entity.ChangeTypeNewPurchase {
+		t.Errorf("quote = %+v, want a new purchase", q)
 	}
 }

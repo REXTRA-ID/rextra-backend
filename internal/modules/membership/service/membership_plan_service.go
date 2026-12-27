@@ -204,7 +204,12 @@ func (s *membershipPlanService) GetCatalog(ctx context.Context, userID string) (
 	// catalog offers a new purchase (checkout refuses renewing it).
 	subscribed := membership.IsActive && membership.PlanName != entity.PlanNameStandard && membership.PlanName != entity.PlanNameStarter &&
 		(membership.ExpiredAt == nil || time.Now().Before(*membership.ExpiredAt))
+	grace := membership.IsActive && membership.InGrace(time.Now())
 	contextMsg := ""
+	if grace {
+		contextMsg = fmt.Sprintf("Paket %s berakhir %s. Perpanjang sebelum %s agar tidak kembali ke Standard.",
+			membership.PlanName, indoDate(*membership.ExpiredAt), indoDate(*membership.GraceEndsAt()))
+	}
 	if subscribed {
 		dur := 0; if membership.DurationMonths != nil { dur = *membership.DurationMonths }
 		contextMsg = fmt.Sprintf("Kamu sedang berlangganan %s — %d bulan.", membership.PlanName, dur)
@@ -226,6 +231,10 @@ func (s *membershipPlanService) GetCatalog(ctx context.Context, userID string) (
 		changeType := "PEMBELIAN_BARU"
 		isCurrent := subscribed && membership.PlanName == p.PlanName
 
+		if grace && membership.PlanName == p.PlanName {
+			ctaLabel = "Perpanjang paket"
+			changeType = "RENEWAL"
+		}
 		if subscribed {
 			if isCurrent {
 				ctaLabel = "Tambah Durasi"
@@ -361,4 +370,14 @@ func toPlanResponse(p entity.MembershipPlans, durations []entity.PlanDuration) d
 		res.PlanDurations = append(res.PlanDurations, toDurationResponse(d, 0))
 	}
 	return res
+}
+
+var indoMonths = [...]string{"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}
+
+// indoDate formats a date as "3 Januari 2027" in Indonesian time.
+func indoDate(t time.Time) string {
+	if loc, err := time.LoadLocation("Asia/Jakarta"); err == nil {
+		t = t.In(loc)
+	}
+	return fmt.Sprintf("%d %s %d", t.Day(), indoMonths[t.Month()-1], t.Year())
 }

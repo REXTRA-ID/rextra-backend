@@ -43,6 +43,11 @@ func QuoteChange(ctx context.Context, db *gorm.DB, userID uuid.UUID, target enti
 	if err != nil {
 		return ChangeQuote{}, err
 	}
+	// In the grace week only the ended plan can be renewed; nothing is left
+	// to credit.
+	if m.IsActive && m.InGrace(now) && m.PlanName == targetPlan.PlanName {
+		return ChangeQuote{ChangeType: entity.ChangeTypeRenewal}, nil
+	}
 	if !m.IsActive || !isPaidPlan(m.PlanName) || m.ExpiredAt == nil || !m.ExpiredAt.After(now) {
 		return ChangeQuote{ChangeType: entity.ChangeTypeNewPurchase}, nil
 	}
