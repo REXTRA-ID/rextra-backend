@@ -30,7 +30,7 @@ func pay(t *testing.T, db *gorm.DB, u entity.User, planName string, months int, 
 		PaymentMethod: &method, MerchantRef: id, PaymentStatus: entity.PaymentStatusPending,
 	}
 	must(t, db.Create(&trx).Error)
-	if err := newPaymentService(db).SimulateTripayPayment(context.Background(), id); err != nil {
+	if err := newPaymentService(db).SimulatePayment(context.Background(), id); err != nil {
 		t.Fatalf("pay %s %d: %v", planName, months, err)
 	}
 	return trx

@@ -14,16 +14,14 @@ func ServePaymentTransaction(
 ) {
 	public := app.Group("/api/v1/payment")
 	{
-		public.GET("/channels", ctrl.GetPaymentChannels)
-		public.POST("/callback/tripay", ctrl.HandleTripayCallback)
-		public.GET("/callback/tripay", ctrl.CallbackStatusCheck)
-		public.POST("/simulate/:transactionId", ctrl.SimulateTripayPayment)
+		public.POST("/xendit/webhook", ctrl.HandleXenditWebhook)
+		public.GET("/finish", ctrl.PaymentFinished)
+		public.POST("/simulate/:transactionId", ctrl.SimulatePayment)
 	}
 
 	userPayment := app.Group("/api/v1/payment")
 	userPayment.Use(mw.Authenticate())
 	{
-		userPayment.POST("/transaction", ctrl.CreateTransaction)
 		userPayment.POST("/calculate", ctrl.CalculatePrice)
 	}
 

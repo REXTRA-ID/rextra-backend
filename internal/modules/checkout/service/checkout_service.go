@@ -1,6 +1,7 @@
 package service
 
 import (
+	"os"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,7 +15,7 @@ import (
 	"rextra-backend/internal/entity"
 	"rextra-backend/internal/modules/checkout/repository"
 	myerror "rextra-backend/internal/pkg/error"
-	"rextra-backend/internal/pkg/tripay"
+	"rextra-backend/internal/pkg/xendit"
 	"rextra-backend/internal/utils"
 
 	"github.com/google/uuid"
@@ -23,6 +24,11 @@ import (
 )
 
 type (
+	// PaymentSettler asks the gateway for a payment's state and applies it.
+	PaymentSettler interface {
+		SyncWithGateway(ctx context.Context, transactionID string) error
+	}
+
 	CheckoutService interface {
 		Prepare(ctx context.Context, userID uuid.UUID, req dto_request.CheckoutPrepareRequest) (dto_response.CheckoutPrepareResponse, error)
 		Calculate(ctx context.Context, userID uuid.UUID, req dto_request.CheckoutCalculateRequest) (dto_response.CheckoutCalculateResponse, error)
@@ -39,7 +45,8 @@ type (
 		planRepo     PlanRepository
 		promoRepo    PromoRepository
 		userRepo     UserRepository
-		tripayClient *tripay.TripayClient
+		gateway      xendit.Client
+		settler      PaymentSettler
 		db           *gorm.DB
 	}
 )
@@ -49,7 +56,8 @@ func NewCheckoutService(
 	planRepo PlanRepository,
 	promoRepo PromoRepository,
 	userRepo UserRepository,
-	tripayClient *tripay.TripayClient,
+	gateway xendit.Client,
+	settler PaymentSettler,
 	db *gorm.DB,
 ) CheckoutService {
 	return &checkoutService{
@@ -57,7 +65,8 @@ func NewCheckoutService(
 		planRepo:     planRepo,
 		promoRepo:    promoRepo,
 		userRepo:     userRepo,
-		tripayClient: tripayClient,
+		gateway:      gateway,
+		settler:      settler,
 		db:           db,
 	}
 }
@@ -247,33 +256,24 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 	if total < 0 { total = 0 }
 
 	items := buildItemsJSON(planDuration, tokenBundlePackageID, tokenTopupAmount, tokenTopupPrice, changeType, membership)
-	tripayOrderItems := toTripayOrderItems(items)
 	transactionID := utils.GenerateTransactionID()
 
 	user, err := s.userRepo.GetByID(ctx, nil, userID)
 	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
 
-	var adminFee int64
-	channels, chErr := s.tripayClient.GetPaymentChannels()
-	if chErr == nil {
-		for _, ch := range channels {
-			if ch.Code == req.PaymentMethod { adminFee = ch.TotalFee.Flat; break }
-		}
+	channel, ok := xendit.FindChannel(req.PaymentMethod)
+	if !ok { return dto_response.CheckoutInitiateResponse{}, myerror.New("metode pembayaran tidak tersedia", myerror.Error_InvalidRequest) }
+	if total < channel.Min || total > channel.Max {
+		return dto_response.CheckoutInitiateResponse{}, myerror.New(fmt.Sprintf("%s hanya untuk pembayaran Rp%d sampai Rp%d", channel.Name, channel.Min, channel.Max), myerror.Error_InvalidRequest)
 	}
-	total += adminFee
+	if s.gateway == nil || !s.gateway.Configured() { return dto_response.CheckoutInitiateResponse{}, myerror.New("pembayaran belum tersedia, coba lagi nanti", myerror.SystemError) }
 
-	if adminFee > 0 {
-		tripayOrderItems = append(tripayOrderItems, tripay.TripayOrderItem{
-			SKU: "ADMIN_FEE", Name: "Biaya Layanan", Price: adminFee, Quantity: 1,
-		})
-	}
-
+	// No admin fee is charged to the user.
+	const adminFee int64 = 0
 	merchantRef := transactionID
+	// E-wallets close sooner on Xendit's side (ShopeePay 30 min, OVO 15);
+	// the expiry Xendit reports replaces this one below.
 	expiresAt := time.Now().UTC().Add(6 * time.Hour)
-	tripayResp, err := s.tripayClient.CreatePaymentTransaction(tripay.CreatePaymentRequest{
-		Method: req.PaymentMethod, MerchantRef: merchantRef, Amount: total, CustomerName: user.Fullname, CustomerEmail: user.Email, CustomerPhone: user.PhoneNumber, OrderItems: tripayOrderItems, ExpiredTime: expiresAt.Unix(),
-	})
-	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.New("gagal membuat invoice pembayaran, coba lagi", myerror.SystemError) }
 
 	var fromPlan *string
 	var fromDurationMonths *int
@@ -287,17 +287,35 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 		&parsedPlanID, &parsedDurationID, tokenBundlePackageID, tokenTopupAmount, tokenTopupPrice, subtotal, discountAmount, durationCredit, adminFee, total,
 		appliedPromoCode, req.PaymentMethod, merchantRef, user.Fullname, user.Email, items, &expiresAt,
 	)
-	newTrx.PaymentExternalID = tripayResp.Reference
-	newTrx.PaymentURL = &tripayResp.CheckoutURL
-	if tripayResp.PayCode != "" { newTrx.PayCode = &tripayResp.PayCode }
+	// Save the pending row before asking Xendit, so a payment request never
+	// exists without our record of it.
+	created, err := s.repo.CreateTransaction(ctx, nil, newTrx)
+	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
 
-	if _, err := s.repo.CreateTransaction(ctx, nil, newTrx); err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
+	pr, err := s.gateway.CreatePaymentRequest(ctx, xendit.CreateRequest{
+		ReferenceID: transactionID, Amount: total, Channel: channel, CustomerName: user.Fullname,
+		Description: fmt.Sprintf("REXTRA Club %s %d bulan", planDuration.Plan.PlanName, planDuration.DurationMonths),
+		ExpiresAt: expiresAt, ReturnURL: returnURL(),
+	})
+	if err != nil {
+		created.MarkFailed([]byte(fmt.Sprintf(`{"error": %q}`, err.Error())))
+		_, _ = s.repo.UpdateTransaction(ctx, nil, created)
+		return dto_response.CheckoutInitiateResponse{}, myerror.New("gagal membuat tagihan pembayaran, coba lagi", myerror.SystemError)
+	}
+	created.SetGatewayResponse(pr.ID, pr.VANumber(), pr.QRString(), pr.CheckoutURL(), pr.ExpiresAt())
+	if _, err := s.repo.UpdateTransaction(ctx, nil, created); err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
 
-	if appliedPromoCode != nil { _ = s.promoRepo.RecordRedemption(ctx, *appliedPromoCode, userID, newTrx.ID.String()) }
+	if appliedPromoCode != nil { _ = s.promoRepo.RecordRedemption(ctx, *appliedPromoCode, userID, created.ID.String()) }
 
-	return dto_response.CheckoutInitiateResponse{
-		TransactionID: transactionID, PaymentURL: tripayResp.CheckoutURL, PayCode: tripayResp.PayCode, ExpiresAt: expiresAt.Format(time.RFC3339), TotalAmount: total,
-	}, nil
+	res := dto_response.CheckoutInitiateResponse{TransactionID: transactionID, PaymentURL: pr.CheckoutURL(), PayCode: pr.VANumber(), QrString: pr.QRString(), TotalAmount: total}
+	if created.ExpiresAt != nil { res.ExpiresAt = created.ExpiresAt.Format(time.RFC3339) }
+	return res, nil
+}
+
+// returnURL is where an e-wallet sends the user after paying.
+func returnURL() string {
+	if u := os.Getenv("XENDIT_RETURN_URL"); u != "" { return u }
+	return strings.TrimRight(os.Getenv("APP_URL"), "/") + "/payment/finish"
 }
 
 func (s *checkoutService) Repeat(ctx context.Context, userID uuid.UUID, transactionID string) (dto_response.CheckoutRepeatResponse, error) {
@@ -335,9 +353,19 @@ func (s *checkoutService) Cancel(ctx context.Context, userID uuid.UUID, transact
 	}
 	if trx.UserID != userID { return myerror.RecordNotFound("transaksi") }
 
+	// Already paid at Xendit: activate instead of cancelling.
+	if s.settler != nil { _ = s.settler.SyncWithGateway(ctx, transactionID) }
+	if trx, err = s.repo.GetTransactionByTransactionID(ctx, nil, transactionID); err != nil { return myerror.DatabaseError(err) }
+	if trx.PaymentStatus == entity.PaymentStatusPaid { return myerror.New("pembayaran ini sudah berhasil", myerror.Error_InvalidRequest) }
+
 	reason := entity.CancelReason(req.CancelReason)
 	if err := trx.Cancel(reason, req.CancelNote); err != nil { return myerror.New(err.Error(), myerror.Error_InvalidRequest) }
 	if _, err := s.repo.UpdateTransaction(ctx, nil, trx); err != nil { return myerror.DatabaseError(err) }
+	// Close it at Xendit too. If it is paid in between, the webhook still
+	// activates the plan.
+	if s.gateway != nil && s.gateway.Configured() && trx.PaymentExternalID != "" {
+		_, _ = s.gateway.CancelPaymentRequest(ctx, trx.PaymentExternalID)
+	}
 	return nil
 }
 
@@ -348,6 +376,12 @@ func (s *checkoutService) GetTransaction(ctx context.Context, userID uuid.UUID, 
 		return dto_response.MyTransactionDetailResponse{}, myerror.DatabaseError(err)
 	}
 	if trx.UserID != userID { return dto_response.MyTransactionDetailResponse{}, myerror.RecordNotFound("transaksi") }
+	// "Cek status": ask Xendit, since its webhook may not reach this server.
+	if trx.PaymentStatus == entity.PaymentStatusPending && s.settler != nil {
+		if err := s.settler.SyncWithGateway(ctx, transactionID); err == nil {
+			if fresh, err := s.repo.GetTransactionByTransactionID(ctx, nil, transactionID); err == nil { trx = fresh }
+		}
+	}
 	return toTransactionDetailResponse(trx), nil
 }
 
@@ -362,11 +396,10 @@ func (s *checkoutService) GetTransactions(ctx context.Context, userID uuid.UUID,
 }
 
 func (s *checkoutService) GetPaymentChannels(ctx context.Context) ([]dto_response.PaymentChannelResponse, error) {
-	channels, err := s.tripayClient.GetPaymentChannels()
-	if err != nil { return nil, myerror.New("gagal mengambil daftar metode pembayaran", myerror.SystemError) }
-	var res []dto_response.PaymentChannelResponse
-	for _, ch := range channels {
-		res = append(res, dto_response.PaymentChannelResponse{Code: ch.Code, Name: ch.Name, Group: ch.Group, AdminFee: ch.TotalFee.Flat})
+	if s.gateway == nil || !s.gateway.Configured() { return []dto_response.PaymentChannelResponse{}, nil }
+	res := make([]dto_response.PaymentChannelResponse, 0, len(xendit.Channels))
+	for _, ch := range xendit.Channels {
+		res = append(res, dto_response.PaymentChannelResponse{Code: ch.Code, Name: ch.Name, Group: ch.Group, AdminFee: 0, MinAmount: ch.Min, MaxAmount: ch.Max})
 	}
 	return res, nil
 }
@@ -402,13 +435,6 @@ func buildItemsJSON(planDuration entity.PlanDuration, tokenBundleID *uuid.UUID, 
 	b, _ := json.Marshal(items); return datatypes.JSON(b)
 }
 
-func toTripayOrderItems(itemsJSON datatypes.JSON) []tripay.TripayOrderItem {
-	type rawItem struct { Type string; Name string; Description string; Price int64; Quantity int; Subtotal int64 }
-	var items []rawItem; if err := json.Unmarshal(itemsJSON, &items); err != nil { return nil }
-	var result []tripay.TripayOrderItem
-	for _, item := range items { result = append(result, tripay.TripayOrderItem{SKU: item.Type, Name: fmt.Sprintf("%s — %s", item.Name, item.Description), Price: item.Price, Quantity: item.Quantity}) }
-	return result
-}
 
 func toTransactionDetailResponse(t entity.PaymentTransactions) dto_response.MyTransactionDetailResponse {
 	res := dto_response.MyTransactionDetailResponse{
@@ -423,6 +449,7 @@ func toTransactionDetailResponse(t entity.PaymentTransactions) dto_response.MyTr
 	if t.PaymentMethod != nil { res.PaymentMethod = *t.PaymentMethod }
 	if t.PaymentURL != nil { res.PaymentURL = *t.PaymentURL }
 	if t.PayCode != nil { res.PayCode = *t.PayCode }
+	if t.QrString != nil { res.QrString = *t.QrString }
 	if t.PromoCode != nil { res.PromoCode = *t.PromoCode }
 	if t.CancelReason != nil { res.CancelReason = string(*t.CancelReason) }
 	if t.CancelNote != nil { res.CancelNote = *t.CancelNote }

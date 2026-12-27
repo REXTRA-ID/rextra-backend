@@ -30,6 +30,7 @@ const (
 	ChangeTypeDowngrade   ChangeType = "DOWNGRADE"
 
 	PaymentProviderTripay PaymentProvider = "TRIPAY"
+	PaymentProviderXendit PaymentProvider = "XENDIT"
 
 	CancelReasonChangeOrder  CancelReason = "CHANGE_ORDER"
 	CancelReasonBudget       CancelReason = "BUDGET"
@@ -73,8 +74,10 @@ type PaymentTransactions struct {
 	PaymentStatus     PaymentStatus   `json:"payment_status" gorm:"type:varchar(20);not null;default:'pending'"`
 	PaymentExternalID string          `json:"payment_external_id" gorm:"type:varchar(200)"`
 	MerchantRef       string          `json:"merchant_ref" gorm:"type:varchar(200)"`
-	PaymentURL        *string         `json:"payment_url,omitempty" gorm:"type:varchar(500)"`
+	PaymentURL        *string         `json:"payment_url,omitempty" gorm:"type:text"`
 	PayCode           *string         `json:"pay_code,omitempty" gorm:"type:varchar(100)"`
+	// QrString is the QRIS payload the app draws as a QR code.
+	QrString *string `json:"qr_string,omitempty" gorm:"type:text"`
 
 	UserName  string `json:"user_name" gorm:"type:varchar(200)"`
 	UserEmail string `json:"user_email" gorm:"type:varchar(200)"`
@@ -153,7 +156,7 @@ func NewPaymentTransaction(
 		AdminFee:             adminFee,
 		TotalAmount:          totalAmount,
 		PromoCode:            promoCode,
-		PaymentProvider:      PaymentProviderTripay,
+		PaymentProvider:      PaymentProviderXendit,
 		PaymentMethod:        &method,
 		PaymentStatus:        PaymentStatusPending,
 		MerchantRef:          merchantRef,
@@ -165,14 +168,21 @@ func NewPaymentTransaction(
 	}
 }
 
-func (p *PaymentTransactions) SetTripayResponse(reference, checkoutURL, payCode string, expiredTime int64) {
-	p.PaymentExternalID = reference
-	p.PaymentURL = &checkoutURL
+// SetGatewayResponse stores how the user pays: the gateway's id, and a VA
+// number, a QR string or a checkout URL depending on the method.
+func (p *PaymentTransactions) SetGatewayResponse(externalID, payCode, qrString, checkoutURL string, expiresAt *time.Time) {
+	p.PaymentExternalID = externalID
 	if payCode != "" {
 		p.PayCode = &payCode
 	}
-	if expiredTime > 0 {
-		t := time.Unix(expiredTime, 0).UTC()
+	if qrString != "" {
+		p.QrString = &qrString
+	}
+	if checkoutURL != "" {
+		p.PaymentURL = &checkoutURL
+	}
+	if expiresAt != nil {
+		t := expiresAt.UTC()
 		p.ExpiresAt = &t
 	}
 }

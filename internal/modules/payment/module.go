@@ -6,7 +6,7 @@ import (
 	payrepo "rextra-backend/internal/modules/payment/repository"
 	"rextra-backend/internal/modules/payment/routes"
 	"rextra-backend/internal/modules/payment/service"
-	"rextra-backend/internal/pkg/tripay"
+	"rextra-backend/internal/pkg/xendit"
 
 	discountRepo "rextra-backend/internal/modules/promo/repository"
 	membershipRepo "rextra-backend/internal/modules/membership/repository"
@@ -18,7 +18,9 @@ import (
 	"gorm.io/gorm"
 )
 
-func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware, tripayClient *tripay.TripayClient) {
+// InitModule mounts the payment routes and returns the service that settles
+// payments, which checkout uses to ask Xendit for a payment's state.
+func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware, gateway xendit.Client) service.PaymentTransactionService {
 	paymentRepository := payrepo.NewPaymentTransactionRepository(db)
 
 	membershipRepository := membershipRepo.NewUserMembershipRepository(db)
@@ -49,11 +51,12 @@ func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware, tripa
 		poinRepository,
 		accessMappingRepository,
 		quotaRepository,
-		*tripayClient,
+		gateway,
 		db,
 	)
 
 	paymentController := controller.NewPaymentTransactionController(paymentService)
 
 	routes.ServePaymentTransaction(server, paymentController, mw)
+	return paymentService
 }

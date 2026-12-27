@@ -5,18 +5,15 @@ package clubtest
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 
 	"rextra-backend/db/migrations"
 	"rextra-backend/db/seeder/seeds"
-	dto_request "rextra-backend/internal/dto/request"
 	"rextra-backend/internal/entity"
 	checkoutRepo "rextra-backend/internal/modules/checkout/repository"
 	membershipRepo "rextra-backend/internal/modules/membership/repository"
@@ -28,7 +25,7 @@ import (
 	subCycleRepo "rextra-backend/internal/modules/subscription/repository"
 	tokenRepo "rextra-backend/internal/modules/token/repository"
 	entitlementRepo "rextra-backend/internal/modules/user_entitlement/repository"
-	"rextra-backend/internal/pkg/tripay"
+	"rextra-backend/internal/pkg/xendit"
 
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
@@ -205,10 +202,10 @@ func TestCatalogListsPaidPlansWithMonthlyAndYearlyPrices(t *testing.T) {
 }
 
 func newPaymentService(db *gorm.DB) paysvc.PaymentTransactionService {
-	return newPaymentServiceWith(db, tripay.TripayClient{})
+	return newPaymentServiceWith(db, nil)
 }
 
-func newPaymentServiceWith(db *gorm.DB, client tripay.TripayClient) paysvc.PaymentTransactionService {
+func newPaymentServiceWith(db *gorm.DB, client xendit.Client) paysvc.PaymentTransactionService {
 	redemption := discountRepo.NewDiscountRedemptionRepository(db)
 	return paysvc.NewPaymentTransactionService(
 		payrepo.NewPaymentTransactionRepository(db),
@@ -252,7 +249,7 @@ func TestPaidYearlyPlusActivatesMembershipAndTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := newPaymentService(db).SimulateTripayPayment(context.Background(), id); err != nil {
+	if err := newPaymentService(db).SimulatePayment(context.Background(), id); err != nil {
 		t.Fatalf("paid flow: %v", err)
 	}
 
@@ -303,7 +300,7 @@ func TestSimulatedPaymentIsRefusedOutsideDevelopment(t *testing.T) {
 	if err := db.Create(&trx).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := newPaymentService(db).SimulateTripayPayment(context.Background(), id); err == nil {
+	if err := newPaymentService(db).SimulatePayment(context.Background(), id); err == nil {
 		t.Fatal("simulated payment accepted in production")
 	}
 	var got entity.PaymentTransactions
@@ -334,10 +331,11 @@ func TestExpiredPendingTransactionDoesNotBlockCheckout(t *testing.T) {
 	}
 }
 
-// Cancelling only closes the invoice on our side, so Tripay can still take
-// the money. A signed PAID callback must then activate the plan, once.
-func TestPaidCallbackActivatesCancelledInvoiceOnce(t *testing.T) {
+// Cancelling only closes the invoice on our side, and Xendit may still take
+// the money: a capture webhook then activates the plan, once.
+func TestXenditCaptureActivatesCancelledInvoiceOnce(t *testing.T) {
 	db := setup(t)
+	t.Setenv("XENDIT_WEBHOOK_TOKEN", "token-uji")
 	u := newUser(t, db)
 	p := plan(t, db, "Basic")
 	month := activeDurations(p)[1]
@@ -345,23 +343,26 @@ func TestPaidCallbackActivatesCancelledInvoiceOnce(t *testing.T) {
 	id := "TRX-" + uuid.NewString()
 	trx := entity.PaymentTransactions{
 		TransactionID: id, UserID: u.ID, ChangeType: entity.ChangeTypeNewPurchase, ToPlan: "Basic", ToDurationMonths: 1,
-		PlanID: &p.ID, DurationID: &month.ID, TotalAmount: month.FinalPrice, PaymentMethod: &method, MerchantRef: id,
-		PaymentStatus: entity.PaymentStatusCanceled,
+		PlanID: &p.ID, DurationID: &month.ID, SubtotalAmount: month.FinalPrice, TotalAmount: month.FinalPrice, PaymentMethod: &method, MerchantRef: id,
+		PaymentStatus: entity.PaymentStatusCanceled, PaymentExternalID: "pr-uji-" + id,
 	}
-	if err := db.Create(&trx).Error; err != nil {
-		t.Fatal(err)
+	must(t, db.Create(&trx).Error)
+	svc := newPaymentService(db)
+	hook := func(amount int64, request string) []byte {
+		return []byte(`{"event":"payment.capture","data":{"payment_request_id":"` + request + `","reference_id":"` + id +
+			`","status":"SUCCEEDED","request_amount":` + strconv.FormatInt(amount, 10) + `,"currency":"IDR","captures":[{"capture_amount":` +
+			strconv.FormatInt(amount, 10) + `,"capture_timestamp":"2026-12-27T10:00:00Z"}]}}`)
 	}
-	client := tripay.TripayClient{PrivateKey: "kunci-uji"}
-	svc := newPaymentServiceWith(db, client)
-	body := []byte(`{"merchant_ref":"` + id + `","status":"PAID"}`)
-	mac := hmac.New(sha256.New, []byte("kunci-uji"))
-	mac.Write(body)
-	sig := hex.EncodeToString(mac.Sum(nil))
-	payload := dto_request.TripayCallbackRequest{MerchantRef: id, Status: "PAID"}
-
+	if err := svc.HandleXenditWebhook(context.Background(), "salah", hook(month.FinalPrice, trx.PaymentExternalID)); err == nil {
+		t.Error("webhook with a wrong token accepted")
+	}
+	if err := svc.HandleXenditWebhook(context.Background(), "token-uji", hook(1000, trx.PaymentExternalID)); err == nil {
+		t.Error("webhook with a different amount accepted")
+	}
+	_ = svc.HandleXenditWebhook(context.Background(), "token-uji", hook(month.FinalPrice, "pr-lain"))
 	for i := 0; i < 2; i++ {
-		if err := svc.HandleCallback(context.Background(), sig, body, payload); err != nil {
-			t.Fatalf("callback %d: %v", i+1, err)
+		if err := svc.HandleXenditWebhook(context.Background(), "token-uji", hook(month.FinalPrice, trx.PaymentExternalID)); err != nil {
+			t.Fatalf("webhook %d: %v", i+1, err)
 		}
 	}
 	var got entity.PaymentTransactions
@@ -379,8 +380,13 @@ func TestPaidCallbackActivatesCancelledInvoiceOnce(t *testing.T) {
 	if wallet.Balance != 3 {
 		t.Errorf("wallet = %d, want 3 (tokens granted once)", wallet.Balance)
 	}
-	if err := svc.HandleCallback(context.Background(), "salah", body, payload); err == nil {
-		t.Error("unsigned callback accepted")
+}
+
+func TestWebhookIsRefusedWithoutConfiguredToken(t *testing.T) {
+	db := setup(t)
+	t.Setenv("XENDIT_WEBHOOK_TOKEN", "")
+	if err := newPaymentService(db).HandleXenditWebhook(context.Background(), "", []byte(`{}`)); err == nil {
+		t.Error("webhook accepted with no token configured")
 	}
 }
 

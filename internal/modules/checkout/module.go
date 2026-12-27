@@ -11,7 +11,7 @@ import (
 	"rextra-backend/internal/modules/checkout/repository"
 	"rextra-backend/internal/modules/checkout/routes"
 	"rextra-backend/internal/modules/checkout/service"
-	"rextra-backend/internal/pkg/tripay"
+	"rextra-backend/internal/pkg/xendit"
 
 	membershipRepo "rextra-backend/internal/modules/membership/repository"
 	promoRepo "rextra-backend/internal/modules/promo/repository"
@@ -76,22 +76,21 @@ func (a *userRepoAdapter) GetByID(ctx context.Context, tx *gorm.DB, id uuid.UUID
 	return a.repo.GetById(ctx, tx, id.String())
 }
 
-func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware, tripayClient *tripay.TripayClient) {
+func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware, gateway xendit.Client, settler service.PaymentSettler) {
+	ctrl := controller.NewCheckoutController(NewService(db, gateway, settler))
+	routes.ServeCheckout(server, ctrl, mw)
+}
+
+// NewService builds the checkout service with its repository adapters.
+func NewService(db *gorm.DB, gateway xendit.Client, settler service.PaymentSettler) service.CheckoutService {
 	repo := repository.NewCheckoutRepository(db)
-	
 	planRepo := membershipRepo.NewMembershipPlanRepository(db)
 	planAdapter := &planRepoAdapter{repo: planRepo}
-	
 	promoAdapter := &promoRepoAdapter{
-		discountRepo: promoRepo.NewDiscountRepository(db),
+		discountRepo:   promoRepo.NewDiscountRepository(db),
 		redemptionRepo: promoRepo.NewDiscountRedemptionRepository(db),
-		planRepo: planRepo,
+		planRepo:       planRepo,
 	}
-	
 	userAdapter := &userRepoAdapter{repo: userRepo.NewUserRepository(db)}
-
-	svc := service.NewCheckoutService(repo, planAdapter, promoAdapter, userAdapter, tripayClient, db)
-	ctrl := controller.NewCheckoutController(svc)
-
-	routes.ServeCheckout(server, ctrl, mw)
+	return service.NewCheckoutService(repo, planAdapter, promoAdapter, userAdapter, gateway, settler, db)
 }

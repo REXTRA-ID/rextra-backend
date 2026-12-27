@@ -76,7 +76,7 @@ func (r *checkoutRepository) GetPendingTransactionByUserID(ctx context.Context, 
 	var model entity.PaymentTransactions
 	if err := tx.WithContext(ctx).Where("user_id = ? AND payment_status = ?", userID, entity.PaymentStatusPending).
 		// An invoice past its expiry can no longer be paid, so it must not
-		// block a new checkout even before Tripay's EXPIRED callback arrives.
+		// block a new checkout even before the gateway reports it expired.
 		Where("expires_at IS NULL OR expires_at > ?", time.Now().UTC()).
 		Order("created_at DESC").First(&model).Error; err != nil { return entity.PaymentTransactions{}, err }
 	return model, nil

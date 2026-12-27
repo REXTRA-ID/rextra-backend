@@ -68,6 +68,7 @@ type CheckoutInitiateResponse struct {
 	TransactionID string `json:"transaction_id"`
 	PaymentURL    string `json:"payment_url"`
 	PayCode       string `json:"pay_code,omitempty"`
+	QrString      string `json:"qr_string,omitempty"`
 	ExpiresAt     string `json:"expires_at"`
 	TotalAmount   int64  `json:"total_amount"`
 }
@@ -112,6 +113,7 @@ type MyTransactionDetailResponse struct {
 	PaymentMethod string `json:"payment_method,omitempty"`
 	PaymentURL    string `json:"payment_url,omitempty"`
 	PayCode       string `json:"pay_code,omitempty"`
+	QrString      string `json:"qr_string,omitempty"`
 	SubtotalAmount  int64  `json:"subtotal_amount"`
 	DiscountAmount  int64  `json:"discount_amount"`
 	DurationCredit  int64  `json:"duration_credit"`
@@ -146,4 +148,6 @@ type PaymentChannelResponse struct {
 	Group    string `json:"group"`
 	IconURL  string `json:"icon_url"`
 	AdminFee int64  `json:"admin_fee"`
+	MinAmount int64 `json:"min_amount"`
+	MaxAmount int64 `json:"max_amount"`
 }

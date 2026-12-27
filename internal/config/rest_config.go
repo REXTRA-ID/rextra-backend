@@ -38,7 +38,7 @@ import (
 	"rextra-backend/internal/pkg/cache"
 	mailer "rextra-backend/internal/pkg/email"
 	"rextra-backend/internal/pkg/export"
-	"rextra-backend/internal/pkg/tripay"
+	"rextra-backend/internal/pkg/xendit"
 
 	"log"
 	"os"
@@ -57,7 +57,7 @@ func NewRest() RestConfig {
 	app := gin.Default()
 	server := NewRouter(app)
 	middleware := middleware.New(db)
-	tripayClient := tripay.NewTripayClient()
+	gateway := xendit.NewFromEnv()
 
 	var (
 		mailerService mailer.Mailer = mailer.New()
@@ -82,7 +82,7 @@ func NewRest() RestConfig {
 
 	// 4. Initialize Core Business Modules
 	membership.InitModule(server, db, middleware)
-	payment.InitModule(server, db, middleware, &tripayClient)
+	paymentService := payment.InitModule(server, db, middleware, gateway)
 	subscription.InitModule(server, db, middleware)
 	
 	// Membership tokens end with their period; reads also expire them, this
@@ -105,7 +105,7 @@ func NewRest() RestConfig {
 	planDurationPromoAdapter := &planDurationPromoAdapter{repo: planDurationRepo}
 	_ = promoService.NewDiscountService(discountRepository, redemptionRepository, planDurationPromoAdapter, db)
 
-	checkout.InitModule(server, db, middleware, &tripayClient)
+	checkout.InitModule(server, db, middleware, gateway, paymentService)
 	transaction_history.InitModule(server, db, middleware)
 	user_entitlement.InitModule(server, db, middleware)
 

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"encoding/json"
+	"gorm.io/gorm/clause"
 	"rextra-backend/internal/modules/token/expiry"
 	"os"
 	"context"
@@ -14,8 +16,7 @@ import (
 	"rextra-backend/internal/entity"
 	payrepo "rextra-backend/internal/modules/payment/repository"
 	myerror "rextra-backend/internal/pkg/error"
-	"rextra-backend/internal/pkg/tripay"
-	"rextra-backend/internal/utils"
+	"rextra-backend/internal/pkg/xendit"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -23,15 +24,14 @@ import (
 
 type (
 	PaymentTransactionService interface {
-		CreateTransaction(ctx context.Context, req dto_request.MakeNewTransactionMembershipRequest, userID, userName, userEmail string) (dto_response.MakeNewTransactionResponse, error)
 		GetMyTransactions(ctx context.Context, userID string, req dto_request.MyTransactionFilterRequest) (dto_response.PaginatedPaymentTransactionResponse, error)
 		GetTransactionDetail(ctx context.Context, transactionID, ownerUserID string) (dto_response.GetPaymentTransactionDetailResponse, error)
 		GetAllTransactions(ctx context.Context, req dto_request.PaymentTransactionFilterRequest) (dto_response.PaginatedPaymentTransactionResponse, error)
 		CancelTransaction(ctx context.Context, transactionID string, req dto_request.CancelTransactionRequest) error
-		HandleCallback(ctx context.Context, incomingSignature string, rawBody []byte, payload dto_request.TripayCallbackRequest) error
+		HandleXenditWebhook(ctx context.Context, callbackToken string, rawBody []byte) error
+		SyncWithGateway(ctx context.Context, transactionID string) error
 		CalculatePrice(ctx context.Context, req dto_request.CalculatePriceRequest, userID string) (dto_response.PriceCalculationResponse, error)
-		GetPaymentChannels(ctx context.Context, amount int64) ([]dto_response.GetPaymentChannelResponse, error)
-		SimulateTripayPayment(ctx context.Context, transactionID string) error
+		SimulatePayment(ctx context.Context, transactionID string) error
 	}
 
 	paymentTransactionService struct {
@@ -49,7 +49,7 @@ type (
 		poinRepo           payrepo.PoinTransactionWriter
 		accessMappingRepo  payrepo.DurationAccessMappingReader
 		quotaRepo          payrepo.UserEntitlementQuotaWriter
-		tripayClient       tripay.TripayClient
+		gateway            xendit.Client
 		db                 *gorm.DB
 	}
 
@@ -77,7 +77,7 @@ func NewPaymentTransactionService(
 	poinRepo payrepo.PoinTransactionWriter,
 	accessMappingRepo payrepo.DurationAccessMappingReader,
 	quotaRepo payrepo.UserEntitlementQuotaWriter,
-	tripayClient tripay.TripayClient,
+	gateway xendit.Client,
 	db *gorm.DB,
 ) PaymentTransactionService {
 	return &paymentTransactionService{
@@ -95,88 +95,32 @@ func NewPaymentTransactionService(
 		poinRepo:           poinRepo,
 		accessMappingRepo:  accessMappingRepo,
 		quotaRepo:          quotaRepo,
-		tripayClient:       tripayClient,
+		gateway:            gateway,
 		db:                 db,
 	}
-}
-
-func (s *paymentTransactionService) CreateTransaction(ctx context.Context, req dto_request.MakeNewTransactionMembershipRequest, userID, userName, userEmail string) (dto_response.MakeNewTransactionResponse, error) {
-	parsedUserID, _ := uuid.Parse(userID)
-	parsedPlanID, _ := uuid.Parse(req.PlanID)
-	parsedDurationID, _ := uuid.Parse(req.DurationID)
-
-	plan, err := s.planRepo.GetByID(ctx, nil, parsedPlanID)
-	if err != nil { return dto_response.MakeNewTransactionResponse{}, myerror.RecordNotFound("plan") }
-	duration, err := s.durationRepo.GetByID(ctx, nil, parsedDurationID)
-	if err != nil { return dto_response.MakeNewTransactionResponse{}, myerror.RecordNotFound("duration") }
-
-	membership, err := s.membershipRepo.GetByUserID(ctx, nil, parsedUserID)
-	isNew := errors.Is(err, gorm.ErrRecordNotFound)
-
-	changeType := entity.ChangeType(req.ChangeType)
-	priceCalc, err := s.calculatePrice(ctx, plan, duration, &membership, changeType, req.PromoCode)
-	if err != nil { return dto_response.MakeNewTransactionResponse{}, err }
-
-	if priceCalc.TotalAmount <= 0 {
-		transactionID := utils.GenerateTransactionID()
-		if err := s.activateMembershipDirect(ctx, transactionID, parsedUserID, &membership, isNew, changeType, plan, duration, priceCalc); err != nil { return dto_response.MakeNewTransactionResponse{}, err }
-		return dto_response.MakeNewTransactionResponse{TransactionID: transactionID, TotalAmount: 0, Message: "Membership diaktifkan"}, nil
-	}
-
-	transactionID := utils.GenerateTransactionID()
-	merchantRef := utils.GenerateMerchantReff()
-	orderItems := []tripay.TripayOrderItem{{SKU: "membership", Name: fmt.Sprintf("Membership %s", plan.PlanName), Price: int64(priceCalc.SubtotalAmount), Quantity: 1}}
-
-	tripayResp, err := s.tripayClient.CreatePaymentTransaction(tripay.CreatePaymentRequest{
-		Method: req.PaymentMethod, MerchantRef: merchantRef, Amount: priceCalc.TotalAmount,
-		CustomerName: userName, CustomerEmail: userEmail, OrderItems: orderItems,
-	})
-	if err != nil { return dto_response.MakeNewTransactionResponse{}, myerror.ProcessingError(err) }
-
-	fromPlan := (*string)(nil)
-	if !isNew { fp := string(membership.PlanName); fromPlan = &fp }
-	membershipID := (*uuid.UUID)(nil)
-	if !isNew { membershipID = &membership.ID }
-
-	newTrx := entity.NewPaymentTransaction(transactionID, parsedUserID, membershipID, changeType, fromPlan, string(plan.PlanName), nil, duration.DurationMonths, &plan.ID, &duration.ID, nil, 0, 0, priceCalc.SubtotalAmount, priceCalc.DiscountAmount, priceCalc.DurationCredit, 0, priceCalc.TotalAmount, req.PromoCode, req.PaymentMethod, merchantRef, userName, userEmail, nil, nil)
-	newTrx.SetTripayResponse(tripayResp.Reference, tripayResp.CheckoutURL, tripayResp.PayCode, tripayResp.ExpiredTime)
-
-	if _, err := s.paymentRepo.Create(ctx, nil, newTrx); err != nil { return dto_response.MakeNewTransactionResponse{}, myerror.DatabaseError(err) }
-	if req.PromoCode != nil && priceCalc.DiscountAmount > 0 { _ = s.recordDiscountRedemption(ctx, parsedUserID, transactionID, *req.PromoCode, string(plan.PlanName), priceCalc) }
-
-	return dto_response.MakeNewTransactionResponse{TransactionID: transactionID, TotalAmount: priceCalc.TotalAmount, PaymentURL: &tripayResp.CheckoutURL, PayCode: &tripayResp.PayCode}, nil
-}
-
-func (s *paymentTransactionService) HandleCallback(ctx context.Context, incomingSignature string, rawBody []byte, payload dto_request.TripayCallbackRequest) error {
-	if !s.tripayClient.VerifyCallbackSignature(rawBody, incomingSignature) { return myerror.New("invalid signature", myerror.Error_Unauthorized) }
-	trx, err := s.paymentRepo.GetByMerchantRef(ctx, nil, payload.MerchantRef)
-	if err != nil { return myerror.RecordNotFound("transaction") }
-	// Cancelling or expiring only closes the invoice on our side; Tripay can
-	// still collect it. Money received always activates the plan, and a paid
-	// transaction is never processed twice.
-	if payload.Status == "PAID" {
-		switch trx.PaymentStatus {
-		case entity.PaymentStatusPending, entity.PaymentStatusCanceled, entity.PaymentStatusExpired:
-			return s.handlePaidCallback(ctx, trx, payload, rawBody)
-		}
-		return nil
-	}
-	if trx.PaymentStatus != entity.PaymentStatusPending { return nil }
-
-	if payload.Status == "FAILED" { trx.MarkFailed(rawBody) }
-	if payload.Status == "EXPIRED" { trx.MarkExpired(rawBody) }
-	_, err = s.paymentRepo.Update(ctx, nil, trx)
-	return err
 }
 
 // pointRate is the purchase reward: 1 poin per Rp1.000 paid (RFS F.2).
 const pointRate = 1000
 
-func (s *paymentTransactionService) handlePaidCallback(ctx context.Context, trx entity.PaymentTransactions, payload dto_request.TripayCallbackRequest, rawBody []byte) error {
-	paidAt := time.Now().UTC()
-	if payload.PaidAt != nil { paidAt = time.Unix(*payload.PaidAt, 0).UTC() }
+// settlePaid activates a paid transaction exactly once. The webhook, polling
+// and the simulator can all report the same payment at the same time, so the
+// row is locked and its status read again inside the lock. Money received
+// for a cancelled or expired invoice still activates the plan.
+func (s *paymentTransactionService) settlePaid(ctx context.Context, transactionID string, paidAt time.Time, rawBody []byte) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var trx entity.PaymentTransactions
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("transaction_id = ?", transactionID).First(&trx).Error; err != nil { return err }
+		switch trx.PaymentStatus {
+		case entity.PaymentStatusPending, entity.PaymentStatusCanceled, entity.PaymentStatusExpired:
+		default:
+			return nil
+		}
+		return s.activatePaid(ctx, tx, trx, paidAt, rawBody)
+	})
+}
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.DB, trx entity.PaymentTransactions, paidAt time.Time, rawBody []byte) error {
 		trx.MarkPaid(paidAt, rawBody)
 		if _, err := s.paymentRepo.Update(ctx, tx, trx); err != nil { return err }
 
@@ -254,7 +198,6 @@ func (s *paymentTransactionService) handlePaidCallback(ctx context.Context, trx 
 		if _, err := s.membershipRepo.Update(ctx, tx, membership); err != nil { return fmt.Errorf("failed update membership: %v", err) }
 
 		return nil
-	})
 }
 
 func (s *paymentTransactionService) provisionEntitlementQuotas(ctx context.Context, tx *gorm.DB, membership entity.Memberships, duration entity.PlanDuration) error {
@@ -294,16 +237,6 @@ func (s *paymentTransactionService) calculatePrice(ctx context.Context, plan ent
 	return res, nil
 }
 
-func (s *paymentTransactionService) activateMembershipDirect(ctx context.Context, transactionID string, userID uuid.UUID, membership *entity.Memberships, isNew bool, changeType entity.ChangeType, plan entity.MembershipPlans, duration entity.PlanDuration, priceCalc priceCalculationResult) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		if isNew { membership.ID = uuid.New() }
-		membership.Activate(&plan, &duration)
-		s.provisionEntitlementQuotas(ctx, tx, *membership, duration)
-		if isNew { s.membershipRepo.Create(ctx, tx, *membership) } else { s.membershipRepo.Update(ctx, tx, *membership) }
-		return nil
-	})
-}
-
 func (s *paymentTransactionService) GetMyTransactions(ctx context.Context, userID string, req dto_request.MyTransactionFilterRequest) (dto_response.PaginatedPaymentTransactionResponse, error) {
 	page, pageSize := normalizePagination(req.Page, req.PageSize)
 	results, total, _ := s.paymentRepo.GetByUserIDPaginated(ctx, nil, uuid.MustParse(userID), page*pageSize, pageSize, req.Status)
@@ -332,30 +265,7 @@ func (s *paymentTransactionService) CancelTransaction(ctx context.Context, trans
 	return nil
 }
 
-func (s *paymentTransactionService) GetPaymentChannels(ctx context.Context, amount int64) ([]dto_response.GetPaymentChannelResponse, error) {
-	var channels []tripay.PaymentChannel
-	var err error
-	if amount > 0 {
-		channels, err = s.tripayClient.GetFeeCalculation(amount, "")
-	} else {
-		channels, err = s.tripayClient.GetPaymentChannels()
-	}
-	if err != nil { return nil, err }
-
-	var res []dto_response.GetPaymentChannelResponse
-	for _, ch := range channels {
-		res = append(res, dto_response.GetPaymentChannelResponse{
-			Code:       ch.Code,
-			Name:       ch.Name,
-			Group:      ch.Group,
-			FeeFlat:    ch.TotalFee.Flat,
-			FeePercent: ch.TotalFee.Percent,
-		})
-	}
-	return res, nil
-}
-
-func (s *paymentTransactionService) SimulateTripayPayment(ctx context.Context, transactionID string) error {
+func (s *paymentTransactionService) SimulatePayment(ctx context.Context, transactionID string) error {
 	// The simulator marks a transaction paid without money changing hands, so
 	// it only exists on a development server.
 	if os.Getenv("APP_MODE") != "development" {
@@ -364,16 +274,77 @@ func (s *paymentTransactionService) SimulateTripayPayment(ctx context.Context, t
 	trx, err := s.paymentRepo.GetByTransactionID(ctx, nil, transactionID)
 	if err != nil { return myerror.RecordNotFound("transaction") }
 	if trx.PaymentStatus != entity.PaymentStatusPending { return myerror.New("transaction not pending", myerror.Error_InvalidRequest) }
-
-	now := time.Now().Unix()
-	payload := dto_request.TripayCallbackRequest{
-		Reference:   trx.PaymentExternalID,
-		MerchantRef: trx.MerchantRef,
-		Status:      "PAID",
-		PaidAt:      &now,
+	// With a Xendit test key, pay through Xendit's simulator so the real
+	// webhook and status flow run; otherwise settle here.
+	if s.gateway != nil && s.gateway.Configured() && trx.PaymentExternalID != "" {
+		if err := s.gateway.SimulatePayment(ctx, trx.PaymentExternalID, trx.TotalAmount); err != nil { return myerror.ProcessingError(err) }
+		return nil
 	}
+	return s.settlePaid(ctx, transactionID, time.Now().UTC(), []byte(`{"simulation": true}`))
+}
 
-	return s.handlePaidCallback(ctx, trx, payload, []byte("{\"simulation\": true}"))
+// HandleXenditWebhook applies a Payments API webhook. Only a capture that
+// matches the transaction's request, amount and currency activates a plan.
+func (s *paymentTransactionService) HandleXenditWebhook(ctx context.Context, callbackToken string, rawBody []byte) error {
+	if !xendit.VerifyToken(callbackToken) { return myerror.New("invalid callback token", myerror.Error_Unauthorized) }
+	var hook xendit.Webhook
+	if err := json.Unmarshal(rawBody, &hook); err != nil { return myerror.InvalidRequest(err) }
+	trx, err := s.paymentRepo.GetByTransactionID(ctx, nil, hook.Data.ReferenceID)
+	if err != nil { return nil } // not ours: acknowledge so Xendit stops retrying
+	if trx.PaymentExternalID != "" && hook.Data.PaymentRequestID != "" && trx.PaymentExternalID != hook.Data.PaymentRequestID { return nil }
+
+	switch hook.Event {
+	case "payment.capture":
+		if hook.Data.Status != xendit.StatusSucceeded { return nil }
+		amount := hook.Data.RequestAmount
+		for _, c := range hook.Data.Captures { if c.CaptureAmount > 0 { amount = c.CaptureAmount } }
+		if int64(amount) != trx.TotalAmount || (hook.Data.Currency != "" && hook.Data.Currency != "IDR") {
+			return myerror.New("amount does not match the transaction", myerror.Error_InvalidRequest)
+		}
+		return s.settlePaid(ctx, trx.TransactionID, hook.PaidAt(), rawBody)
+	case "payment.failure":
+		return s.closeUnpaid(ctx, trx.TransactionID, entity.PaymentStatusFailed, rawBody)
+	case "payment_request.expiry":
+		return s.closeUnpaid(ctx, trx.TransactionID, entity.PaymentStatusExpired, rawBody)
+	}
+	return nil
+}
+
+// SyncWithGateway asks Xendit for the state of a pending transaction, for
+// when the webhook cannot reach this server (local development) or is late.
+func (s *paymentTransactionService) SyncWithGateway(ctx context.Context, transactionID string) error {
+	trx, err := s.paymentRepo.GetByTransactionID(ctx, nil, transactionID)
+	if err != nil { return err }
+	if trx.PaymentExternalID == "" || s.gateway == nil || !s.gateway.Configured() { return nil }
+	switch trx.PaymentStatus {
+	case entity.PaymentStatusPending, entity.PaymentStatusCanceled, entity.PaymentStatusExpired:
+	default:
+		return nil
+	}
+	pr, err := s.gateway.GetPaymentRequest(ctx, trx.PaymentExternalID)
+	if err != nil { return err }
+	raw, _ := json.Marshal(pr)
+	switch pr.Status {
+	case xendit.StatusSucceeded:
+		return s.settlePaid(ctx, transactionID, time.Now().UTC(), raw)
+	case xendit.StatusExpired:
+		return s.closeUnpaid(ctx, transactionID, entity.PaymentStatusExpired, raw)
+	case xendit.StatusFailed:
+		return s.closeUnpaid(ctx, transactionID, entity.PaymentStatusFailed, raw)
+	}
+	return nil
+}
+
+// closeUnpaid marks a still-pending transaction failed or expired.
+func (s *paymentTransactionService) closeUnpaid(ctx context.Context, transactionID string, status entity.PaymentStatus, rawBody []byte) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var trx entity.PaymentTransactions
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("transaction_id = ?", transactionID).First(&trx).Error; err != nil { return err }
+		if trx.PaymentStatus != entity.PaymentStatusPending { return nil }
+		if status == entity.PaymentStatusExpired { trx.MarkExpired(rawBody) } else { trx.MarkFailed(rawBody) }
+		_, err := s.paymentRepo.Update(ctx, tx, trx)
+		return err
+	})
 }
 
 func (s *paymentTransactionService) recordDiscountRedemption(ctx context.Context, userID uuid.UUID, transactionID, code, planName string, priceCalc priceCalculationResult) error {

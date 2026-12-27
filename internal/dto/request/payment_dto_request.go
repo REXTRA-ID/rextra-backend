@@ -36,12 +36,3 @@ type CancelTransactionRequest struct {
 	Note string `json:"note" binding:"required,min=5"`
 }
 
-type TripayCallbackRequest struct {
-	Reference     string  `json:"reference"`
-	MerchantRef   string  `json:"merchant_ref"`
-	PaymentMethod string  `json:"payment_method"`
-	TotalAmount   int64   `json:"total_amount"`
-	Status        string  `json:"status"`
-	PaidAt        *int64  `json:"paid_at"`
-	Note          *string `json:"note"`
-}
