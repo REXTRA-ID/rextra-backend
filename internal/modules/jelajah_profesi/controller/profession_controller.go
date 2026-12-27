@@ -17,6 +17,8 @@ type (
 		GetProfessionDetail(ctx *gin.Context)
 		ListMainCategories(ctx *gin.Context)
 		ListSubCategories(ctx *gin.Context)
+		GetRiasecProfile(ctx *gin.Context)
+		GetProfessionFit(ctx *gin.Context)
 	}
 
 	professionController struct {
@@ -62,6 +64,29 @@ func (c *professionController) GetProfessionDetail(ctx *gin.Context) {
 	}
 
 	response.NewSuccess("success get profession detail", result).Send(ctx)
+}
+
+func (c *professionController) GetRiasecProfile(ctx *gin.Context) {
+	result, err := c.service.RiasecProfile(ctx.Request.Context(), getUserID(ctx))
+	if err != nil {
+		response.NewFailed("failed to fetch riasec profile", err).Send(ctx)
+		return
+	}
+	response.NewSuccess("success get riasec profile", result).Send(ctx)
+}
+
+func (c *professionController) GetProfessionFit(ctx *gin.Context) {
+	slug := ctx.Param("slug")
+	if slug == "" {
+		response.NewFailed("invalid slug", myerror.InvalidRequest(nil)).Send(ctx)
+		return
+	}
+	result, err := c.service.ProfessionFit(ctx.Request.Context(), slug, getUserID(ctx))
+	if err != nil {
+		response.NewFailed("failed to check profession fit", err).Send(ctx)
+		return
+	}
+	response.NewSuccess("success check profession fit", result).Send(ctx)
 }
 
 func (c *professionController) ListMainCategories(ctx *gin.Context) {
