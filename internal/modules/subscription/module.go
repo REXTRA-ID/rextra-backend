@@ -11,6 +11,7 @@ import (
 	userRepo "rextra-backend/internal/modules/user/repository"
 	entitlementRepo "rextra-backend/internal/modules/user_entitlement/repository"
 	tokenRepo "rextra-backend/internal/modules/token/repository"
+	personaRepo "rextra-backend/internal/modules/persona/repository"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -30,6 +31,7 @@ func InitModule(server *gin.Engine, db *gorm.DB, middleware middleware.Middlewar
 		userRepository,
 		userEntitlementRepository,
 		tokenWalletRepository,
+		personaRepo.NewPersona(db),
 	)
 	cycleService := service.NewSubscriptionCycleService(cycleRepository, membershipRepository)
 

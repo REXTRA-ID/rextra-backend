@@ -12,6 +12,7 @@ type GetUserMembershipResponse struct {
 	RemainingDays int `json:"remaining_days"`
 	IsActive  bool `json:"is_active"`
 	AutoRenew bool `json:"auto_renew"`
+	HasClaimedStarter bool `json:"has_claimed_starter"`
 	CurrentTokenBalance int `json:"current_token_balance"`
 	CurrentPoinBalance  int `json:"current_poin_balance"`
 	PaidCycleCount   int `json:"paid_cycle_count"`

@@ -16,6 +16,7 @@ import (
 	userRepo "rextra-backend/internal/modules/user/repository"
 	entitlementRepo "rextra-backend/internal/modules/user_entitlement/repository"
 	tokenRepo "rextra-backend/internal/modules/token/repository"
+	personaRepo "rextra-backend/internal/modules/persona/repository"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -36,6 +37,7 @@ type (
 		userRepo           userRepo.UserRepository
 		entitlementRepo    entitlementRepo.UserEntitlementRepository
 		tokenRepo          tokenRepo.TokenWalletRepository
+		personaRepo        personaRepo.PersonaRepository
 	}
 )
 
@@ -45,6 +47,7 @@ func NewUserMembershipService(
 	userRepo userRepo.UserRepository,
 	entitlementRepo entitlementRepo.UserEntitlementRepository,
 	tokenRepo tokenRepo.TokenWalletRepository,
+	personaRepo personaRepo.PersonaRepository,
 ) UserMembershipService {
 	return &userMembershipService{
 		membershipRepo:     membershipRepo,
@@ -52,6 +55,7 @@ func NewUserMembershipService(
 		userRepo:           userRepo,
 		entitlementRepo:    entitlementRepo,
 		tokenRepo:          tokenRepo,
+		personaRepo:        personaRepo,
 	}
 }
 
@@ -85,35 +89,81 @@ func (s *userMembershipService) GetById(ctx context.Context, membershipID string
 func (s *userMembershipService) GetMyMembership(ctx context.Context, userID string) (dto_response.GetUserMembershipResponse, error) {
 	parsedUserID, err := uuid.Parse(userID)
 	if err != nil { return dto_response.GetUserMembershipResponse{}, myerror.InvalidRequest(err) }
-	membership, err := s.membershipRepo.GetByUserID(ctx, nil, parsedUserID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) { return dto_response.GetUserMembershipResponse{}, myerror.RecordNotFound("membership") }
-		return dto_response.GetUserMembershipResponse{}, myerror.DatabaseError(err)
-	}
+	membership, err := s.currentMembership(ctx, parsedUserID)
+	if err != nil { return dto_response.GetUserMembershipResponse{}, err }
 	return toDetailResponse(membership), nil
+}
+
+// starterTrialDays is the Starter Plan (free trial) length fixed by the
+// Rextra Club RFS: 30 days from the moment the user claims it.
+const starterTrialDays = 30
+
+// currentMembership returns the user's membership row, creating the default
+// Standard row for users who have none yet (new accounts only get a row from
+// a payment otherwise) and moving an ended Starter trial back to Standard.
+func (s *userMembershipService) currentMembership(ctx context.Context, userID uuid.UUID) (entity.Memberships, error) {
+	membership, err := s.membershipRepo.GetByUserID(ctx, nil, userID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		row := entity.NewMembership(userID, entity.PlanNameStandard)
+		if standard, perr := s.membershipPlanRepo.GetByPlanName(ctx, nil, entity.PlanNameStandard); perr == nil {
+			row.PlanID = &standard.ID
+		}
+		// A create error is usually a parallel request that inserted the row
+		// first (user_id is unique), so read the row back either way.
+		_, _ = s.membershipRepo.Create(ctx, nil, row)
+		membership, err = s.membershipRepo.GetByUserID(ctx, nil, userID)
+	}
+	if err != nil { return entity.Memberships{}, myerror.DatabaseError(err) }
+
+	if membership.PlanName == entity.PlanNameStarter && membership.ExpiredAt != nil && !time.Now().Before(*membership.ExpiredAt) {
+		membership.PlanName = entity.PlanNameStandard
+		membership.PlanID = nil
+		if standard, perr := s.membershipPlanRepo.GetByPlanName(ctx, nil, entity.PlanNameStandard); perr == nil {
+			membership.PlanID = &standard.ID
+		}
+		membership.DurationID, membership.DurationMonths = nil, nil
+		membership.StartedAt, membership.ExpiredAt = nil, nil
+		membership.IsActive = true
+		membership.Plan, membership.Duration = nil, nil
+		membership.UpdatedAt = time.Now().UTC()
+		if membership, err = s.membershipRepo.Update(ctx, nil, membership); err != nil {
+			return entity.Memberships{}, myerror.DatabaseError(err)
+		}
+	}
+	return membership, nil
 }
 
 func (s *userMembershipService) ClaimStarter(ctx context.Context, userID string) error {
 	parsedUserID, err := uuid.Parse(userID)
 	if err != nil { return myerror.InvalidRequest(err) }
 
-	membership, err := s.membershipRepo.GetByUserID(ctx, nil, parsedUserID)
-	if err != nil { return myerror.DatabaseError(err) }
+	if _, found, perr := s.personaRepo.GetByUserID(ctx, nil, userID); perr != nil {
+		return myerror.DatabaseError(perr)
+	} else if !found {
+		return myerror.New("selesaikan persona terlebih dahulu untuk mengklaim starter plan", myerror.Error_InvalidRequest)
+	}
+
+	membership, err := s.currentMembership(ctx, parsedUserID)
+	if err != nil { return err }
 
 	if membership.HasClaimedStarter {
 		return myerror.New("anda sudah pernah mengklaim starter plan", myerror.Error_InvalidRequest)
 	}
+	if membership.PaidCycleCount > 0 || (membership.PlanName != entity.PlanNameStandard && membership.PlanName != entity.PlanNameStarter) {
+		return myerror.New("starter plan hanya untuk pengguna yang belum pernah berlangganan rextra club", myerror.Error_InvalidRequest)
+	}
 
-	starterPlan, err := s.membershipPlanRepo.GetByPlanName(ctx, nil, entity.PlanName(entity.PLANSTARTER))
+	starterPlan, err := s.membershipPlanRepo.GetByPlanName(ctx, nil, entity.PlanNameStarter)
 	if err != nil { return myerror.RecordNotFound("starter plan") }
 
 	now := time.Now().UTC()
-	expiredAt := now.AddDate(0, starterPlan.StarterDurationMonths, 0)
+	expiredAt := now.AddDate(0, 0, starterTrialDays)
 
 	membership.PlanID = &starterPlan.ID
 	membership.PlanName = starterPlan.PlanName
-	
-	// Find the 1-month duration for Starter plan to link benefits
+	membership.Plan, membership.Duration = nil, nil
+
+	// Link the 1-month Starter duration so the plan's benefits resolve.
 	starterDurations, err := s.membershipPlanRepo.GetDurationsByPlanID(ctx, nil, starterPlan.ID)
 	if err == nil {
 		for _, d := range starterDurations {
@@ -132,8 +182,8 @@ func (s *userMembershipService) ClaimStarter(ctx context.Context, userID string)
 	membership.HasClaimedStarter = true
 	membership.UpdatedAt = now
 
-	_, err = s.membershipRepo.Update(ctx, nil, membership)
-	return err
+	if _, err = s.membershipRepo.Update(ctx, nil, membership); err != nil { return myerror.DatabaseError(err) }
+	return nil
 }
 
 func (s *userMembershipService) GetDashboard(ctx context.Context, userID string) (dto_response.MembershipDashboardResponse, error) {
@@ -141,8 +191,8 @@ func (s *userMembershipService) GetDashboard(ctx context.Context, userID string)
 	if err != nil { return dto_response.MembershipDashboardResponse{}, myerror.InvalidRequest(err) }
 
 	// 1. Get Active Membership
-	membership, err := s.membershipRepo.GetByUserID(ctx, nil, parsedUserID)
-	if err != nil { return dto_response.MembershipDashboardResponse{}, myerror.DatabaseError(err) }
+	membership, err := s.currentMembership(ctx, parsedUserID)
+	if err != nil { return dto_response.MembershipDashboardResponse{}, err }
 
 	// 2. Get Plan Details (for visual assets)
 	var tierLabel, emblemKey string
@@ -159,7 +209,9 @@ func (s *userMembershipService) GetDashboard(ctx context.Context, userID string)
 
 	// 4. Construct Dashboard Response
 	remainingDays := membership.RemainingDays()
-	isNearExpiry := membership.IsActive && remainingDays <= 7 && membership.PlanName != entity.PlanName(entity.PLANSTARTER)
+	// Only a dated paid plan can run out; Standard has no end date.
+	isNearExpiry := membership.IsActive && membership.ExpiredAt != nil && remainingDays <= 7 &&
+		membership.PlanName != entity.PlanNameStarter && membership.PlanName != entity.PlanNameStandard
 	
 	activeUntil := ""
 	if membership.ExpiredAt != nil { activeUntil = membership.ExpiredAt.Format("02 January 2006") }
@@ -249,7 +301,7 @@ func getAccessLabel(e entity.Entitlement, q entity.UserEntitlementQuota) string 
 func toDetailResponse(m entity.Memberships) dto_response.GetUserMembershipResponse {
 	resp := dto_response.GetUserMembershipResponse{
 		MembershipID: m.ID.String(), UserID: m.UserID.String(), PlanName: string(m.PlanName), IsActive: m.IsActive, AutoRenew: m.AutoRenew,
-		RemainingDays: m.RemainingDays(), PaidCycleCount: m.PaidCycleCount, CurrentTokenBalance: m.CurrentTokenBalance, CurrentPoinBalance: m.CurrentPoinBalance, EntitlementCount: m.EntitlementCount, UpdatedAt: m.UpdatedAt.Format(time.RFC3339),
+		RemainingDays: m.RemainingDays(), HasClaimedStarter: m.HasClaimedStarter, PaidCycleCount: m.PaidCycleCount, CurrentTokenBalance: m.CurrentTokenBalance, CurrentPoinBalance: m.CurrentPoinBalance, EntitlementCount: m.EntitlementCount, UpdatedAt: m.UpdatedAt.Format(time.RFC3339),
 	}
 	if m.PlanID != nil { resp.PlanID = m.PlanID.String() }
 	if m.DurationID != nil { resp.DurationID = m.DurationID.String() }
