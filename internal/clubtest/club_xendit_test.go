@@ -203,6 +203,12 @@ func TestInitiateWorksBeforeTheMembershipRowExists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	res, err := checkout.NewService(db, x, nil).Initiate(context.Background(), newUser(t, db).ID, dto_request.CheckoutInitiateRequest{
+		PlanID: plan(t, db, "Basic").ID.String(), DurationID: activeDurations(plan(t, db, "Basic"))[1].ID.String(), PaymentMethod: "QRIS",
+	})
+	if err != nil || res.TotalAmount != 33500 {
+		t.Errorf("initiate response total = %d (%v), want 33500 with the admin fee", res.TotalAmount, err)
+	}
 	trx := trxByID(t, db, id)
 	if trx.MembershipID != nil || trx.TotalAmount != 33500 {
 		t.Errorf("transaction membership %v total %d, want none and 33500", trx.MembershipID, trx.TotalAmount)

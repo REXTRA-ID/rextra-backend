@@ -314,7 +314,7 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 
 	if appliedPromoCode != nil { _ = s.promoRepo.RecordRedemption(ctx, *appliedPromoCode, userID, created.ID.String()) }
 
-	res := dto_response.CheckoutInitiateResponse{TransactionID: transactionID, PaymentURL: pr.CheckoutURL(), PayCode: pr.VANumber(), QrString: pr.QRString(), TotalAmount: total}
+	res := dto_response.CheckoutInitiateResponse{TransactionID: transactionID, PaymentURL: pr.CheckoutURL(), PayCode: pr.VANumber(), QrString: pr.QRString(), TotalAmount: amount}
 	if created.ExpiresAt != nil { res.ExpiresAt = created.ExpiresAt.Format(time.RFC3339) }
 	return res, nil
 }

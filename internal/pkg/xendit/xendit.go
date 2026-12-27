@@ -219,14 +219,9 @@ func (c *HTTPClient) CreatePaymentRequest(ctx context.Context, req CreateRequest
 	props := map[string]any{}
 	switch req.Channel.Kind {
 	case KindVA:
-		name := req.CustomerName
-		if r := []rune(name); len(r) > 40 {
-			name = string(r[:40])
-		}
-		if strings.TrimSpace(name) == "" {
-			name = "REXTRA"
-		}
-		props["display_name"] = name
+		// The payee name the bank shows. Xendit refuses names that contain a
+		// bank or institution, so it is the merchant, not the customer.
+		props["display_name"] = "REXTRA"
 		props["expires_at"] = req.ExpiresAt.UTC().Format(time.RFC3339)
 	case KindQR:
 		props["expires_at"] = req.ExpiresAt.UTC().Format(time.RFC3339)
