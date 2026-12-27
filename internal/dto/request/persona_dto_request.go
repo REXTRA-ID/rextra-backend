@@ -10,6 +10,9 @@ type (
 		HasCareerGoal        *bool  `json:"has_career_goal" binding:"required"`
 		BuildingPortofolio   *bool  `json:"building_portofolio" binding:"required"`
 		InRecruitmentProcess *bool  `json:"in_recruitment_process" binding:"required"`
+		// Up to 3 dream digital professions from the persona questionnaire.
+		// Optional, so older app versions keep working.
+		CareerAspirations []string `json:"career_aspirations"`
 	}
 	MissionPersonaCompleteRequest struct {
 		UserID     string `json:"user_id" binding:"required"`

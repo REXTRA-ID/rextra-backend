@@ -1,6 +1,9 @@
 package entity
 
-import "github.com/google/uuid"
+import (
+	"github.com/google/uuid"
+	"gorm.io/datatypes"
+)
 
 type PersonaType string
 
@@ -14,6 +17,8 @@ type Persona struct {
 	ID                        uuid.UUID   `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	UserID                    uuid.UUID   `json:"user_id" gorm:"not null"`
 	PersonaType               PersonaType `json:"persona_type" gorm:"default:'pathfinder';not null"`
+	// JSON array of up to 3 dream professions typed in the questionnaire.
+	CareerAspirations datatypes.JSON `json:"career_aspirations" gorm:"type:jsonb;default:'[]';not null"`
 	EducationSaved            bool        `json:"education_saved" gorm:"default:false;not null"`
 	CareerRecommendationTired bool        `json:"career_recommendation_tired" gorm:"default:false;not null"`
 	CareerDictionaryAccessed  bool        `json:"career_dictionary_accessed" gorm:"default:false;not null"`

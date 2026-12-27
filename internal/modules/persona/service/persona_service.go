@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"strings"
 	dto_request "rextra-backend/internal/dto/request"
 	dto_response "rextra-backend/internal/dto/response"
 	"rextra-backend/internal/entity"
@@ -11,6 +14,7 @@ import (
 	myerror "rextra-backend/internal/pkg/error"
 
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -57,11 +61,18 @@ func (s *personaService) Create(ctx context.Context, req dto_request.CreatePerso
 		return dto_response.CreatePersonaResponse{}, myerror.RecordAlreadyExist("persona")
 	}
 
+	aspirations, err := cleanAspirations(req.CareerAspirations)
+	if err != nil {
+		return dto_response.CreatePersonaResponse{}, myerror.InvalidRequest(err)
+	}
+	aspirationsJSON, _ := json.Marshal(aspirations)
+
 	userPersonaType := determinePersonaType(req)
 
 	newPersona := entity.Persona{
-		UserID:      uuid.MustParse(req.UserID),
-		PersonaType: userPersonaType,
+		UserID:            uuid.MustParse(req.UserID),
+		PersonaType:       userPersonaType,
+		CareerAspirations: datatypes.JSON(aspirationsJSON),
 	}
 
 	createdResult, err := s.personaRepository.Create(ctx, nil, newPersona)
@@ -80,6 +91,7 @@ func (s *personaService) Create(ctx context.Context, req dto_request.CreatePerso
 		PersonaStartedAt:   createdResult.CreatedAt.String(),
 		Progress:           progress,
 		Missions:           userMissions,
+		CareerAspirations:  aspirationsOf(createdResult),
 	}, nil
 }
 
@@ -103,6 +115,7 @@ func (s *personaService) Get(ctx context.Context, userID string) (*dto_response.
 		PersonaStartedAt:   persona.CreatedAt.String(),
 		Progress:           progress,
 		Missions:           userMissions,
+		CareerAspirations:  aspirationsOf(persona),
 	}, nil
 }
 
@@ -192,6 +205,42 @@ func personaTypeDescription(personaType entity.PersonaType) string {
 	default:
 		return "Unknown"
 	}
+}
+
+const (
+	maxCareerAspirations   = 3
+	maxCareerAspirationLen = 100
+)
+
+// cleanAspirations trims each entry, drops empty ones and enforces the
+// questionnaire's limits: at most 3 professions of at most 100 characters.
+func cleanAspirations(raw []string) ([]string, error) {
+	out := []string{}
+	for _, a := range raw {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			continue
+		}
+		if len([]rune(a)) > maxCareerAspirationLen {
+			return nil, fmt.Errorf("career_aspirations: each entry is at most %d characters", maxCareerAspirationLen)
+		}
+		out = append(out, a)
+	}
+	if len(out) > maxCareerAspirations {
+		return nil, fmt.Errorf("career_aspirations: at most %d entries", maxCareerAspirations)
+	}
+	return out, nil
+}
+
+func aspirationsOf(p entity.Persona) []string {
+	out := []string{}
+	if len(p.CareerAspirations) > 0 {
+		_ = json.Unmarshal(p.CareerAspirations, &out)
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out
 }
 
 func determinePersonaType(req dto_request.CreatePersonaRequest) entity.PersonaType {
