@@ -3,10 +3,10 @@ package dto_response
 // ─── Profession List ────────────────────────────────────────────────────────
 
 type ProfessionListItem struct {
-	ID              int64   `json:"id"`
-	Slug            string  `json:"slug"`
-	Name            string  `json:"name"`
-	ImageURL        *string `json:"image_url"`
+	ID               int64   `json:"id"`
+	Slug             string  `json:"slug"`
+	Name             string  `json:"name"`
+	ImageURL         *string `json:"image_url"`
 	SubCategoryName  string  `json:"sub_category_name"`
 	MainCategoryName string  `json:"main_category_name"`
 	IsFavorited      bool    `json:"is_favorited"`
@@ -38,13 +38,13 @@ type ProfessionDetailResponse struct {
 	SubCategory  ProfessionCategoryItem    `json:"sub_category"`
 	RiasecCode   *ProfessionRiasecCodeItem `json:"riasec_code"`
 
-	Aliases        []ProfessionAliasItem        `json:"aliases"`
-	Activities     []ProfessionActivityItem     `json:"activities"`
-	Skills         []ProfessionSkillItem        `json:"skills"`
-	Tools          []ProfessionToolItem         `json:"tools"`
-	CareerPaths    []ProfessionCareerPathItem   `json:"career_paths"`
+	Aliases        []ProfessionAliasItem         `json:"aliases"`
+	Activities     []ProfessionActivityItem      `json:"activities"`
+	Skills         []ProfessionSkillItem         `json:"skills"`
+	Tools          []ProfessionToolItem          `json:"tools"`
+	CareerPaths    []ProfessionCareerPathItem    `json:"career_paths"`
 	MarketInsights []ProfessionMarketInsightItem `json:"market_insights"`
-	StudyPrograms  []ProfessionStudyProgramItem `json:"study_programs"`
+	StudyPrograms  []ProfessionStudyProgramItem  `json:"study_programs"`
 }
 
 type ProfessionCategoryItem struct {
@@ -142,4 +142,36 @@ type FavoriteProfessionItem struct {
 type FavoriteProfessionListResponse struct {
 	Data       []FavoriteProfessionItem `json:"data"`
 	Pagination PaginationMeta           `json:"pagination"`
+}
+
+// ─── Cek Kecocokan Profesi ──────────────────────────────────────────────────
+
+// RiasecProfileResponse is the student's latest RIASEC code from Kenali Diri.
+type RiasecProfileResponse struct {
+	HasRiasecCode bool    `json:"has_riasec_code"`
+	RiasecCode    *string `json:"riasec_code"`
+}
+
+// ProfessionFitResponse compares the student's latest RIASEC code with a
+// profession's. Result is null while either code is missing.
+type ProfessionFitResponse struct {
+	ProfessionSlug string               `json:"profession_slug"`
+	ProfessionName string               `json:"profession_name"`
+	HasRiasecCode  bool                 `json:"has_riasec_code"`
+	UserCode       *string              `json:"user_code"`
+	ProfessionCode *string              `json:"profession_code"`
+	Result         *ProfessionFitResult `json:"result"`
+}
+
+type ProfessionFitResult struct {
+	// Level is high, medium or low.
+	Level string `json:"level"`
+	// Condition is the rule that decided Level: identical, same_composition,
+	// same_dominant, adjacent_dominant, dominant_far or composition_differs.
+	Condition          string   `json:"condition"`
+	UserDominant       string   `json:"user_dominant"`
+	ProfessionDominant string   `json:"profession_dominant"`
+	DominantDistance   int      `json:"dominant_distance"`
+	UserOnly           []string `json:"user_only"`
+	ProfessionOnly     []string `json:"profession_only"`
 }

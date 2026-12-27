@@ -19,6 +19,8 @@ func ServeJelajahProfesi(
 		// Profession catalog
 		routes.GET("/professions", professionController.ListProfessions)
 		routes.GET("/professions/:slug", professionController.GetProfessionDetail)
+		routes.GET("/professions/:slug/fit", professionController.GetProfessionFit)
+		routes.GET("/riasec-profile", professionController.GetRiasecProfile)
 
 		// Categories
 		routes.GET("/categories", professionController.ListMainCategories)

@@ -19,6 +19,8 @@ type (
 		GetProfessionDetail(ctx context.Context, slug string, userID uuid.UUID) (dto_response.ProfessionDetailResponse, error)
 		ListMainCategories(ctx context.Context) (dto_response.MainCategoryListResponse, error)
 		ListSubCategories(ctx context.Context, mainCategoryID int64) (dto_response.SubCategoryListResponse, error)
+		RiasecProfile(ctx context.Context, userID uuid.UUID) (dto_response.RiasecProfileResponse, error)
+		ProfessionFit(ctx context.Context, slug string, userID uuid.UUID) (dto_response.ProfessionFitResponse, error)
 	}
 
 	professionService struct {
@@ -270,4 +272,59 @@ func (s *professionService) ListSubCategories(ctx context.Context, mainCategoryI
 	}
 
 	return dto_response.SubCategoryListResponse{Data: items}, nil
+}
+
+func (s *professionService) RiasecProfile(ctx context.Context, userID uuid.UUID) (dto_response.RiasecProfileResponse, error) {
+	code, ok, err := s.professionRepo.LatestUserRiasecCode(ctx, userID)
+	if err != nil {
+		return dto_response.RiasecProfileResponse{}, err
+	}
+	if !ok {
+		return dto_response.RiasecProfileResponse{}, nil
+	}
+	return dto_response.RiasecProfileResponse{HasRiasecCode: true, RiasecCode: &code}, nil
+}
+
+// ProfessionFit is Cek Kecocokan Profesi (RFS Kamus Karier §2.2): the
+// student's latest RIASEC code against the profession's, rule based.
+func (s *professionService) ProfessionFit(ctx context.Context, slug string, userID uuid.UUID) (dto_response.ProfessionFitResponse, error) {
+	profession, err := s.professionRepo.GetBySlug(ctx, slug)
+	if err != nil {
+		return dto_response.ProfessionFitResponse{}, myerror.RecordNotFound("profession")
+	}
+	resp := dto_response.ProfessionFitResponse{ProfessionSlug: profession.Slug, ProfessionName: profession.Name}
+	if profession.RiasecCode != nil && profession.RiasecCode.RiasecCode != "" {
+		code := profession.RiasecCode.RiasecCode
+		resp.ProfessionCode = &code
+	}
+
+	userCode, ok, err := s.professionRepo.LatestUserRiasecCode(ctx, userID)
+	if err != nil {
+		return dto_response.ProfessionFitResponse{}, err
+	}
+	if ok {
+		resp.HasRiasecCode = true
+		resp.UserCode = &userCode
+	}
+	if !ok || resp.ProfessionCode == nil {
+		return resp, nil
+	}
+
+	fit, err := MatchRiasec(userCode, *resp.ProfessionCode)
+	if err != nil {
+		// A malformed stored code: report no result rather than a wrong one.
+		return resp, nil
+	}
+	resp.UserCode = &fit.UserCode
+	resp.ProfessionCode = &fit.ProfessionCode
+	resp.Result = &dto_response.ProfessionFitResult{
+		Level:              string(fit.Level),
+		Condition:          string(fit.Condition),
+		UserDominant:       fit.UserDominant,
+		ProfessionDominant: fit.ProfessionDominant,
+		DominantDistance:   fit.DominantDistance,
+		UserOnly:           fit.UserOnly,
+		ProfessionOnly:     fit.ProfessionOnly,
+	}
+	return resp, nil
 }

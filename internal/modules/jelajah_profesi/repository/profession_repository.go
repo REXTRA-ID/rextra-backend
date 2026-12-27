@@ -6,6 +6,7 @@ import (
 
 	"rextra-backend/internal/entity"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -20,6 +21,7 @@ type (
 		List(ctx context.Context, filters ProfessionFilters, limit, offset int) ([]entity.Profession, int64, error)
 		GetBySlug(ctx context.Context, slug string) (entity.Profession, error)
 		Popularity(ctx context.Context, professions []entity.Profession) (map[int64]ProfessionPopularity, error)
+		LatestUserRiasecCode(ctx context.Context, userID uuid.UUID) (string, bool, error)
 	}
 
 	professionRepository struct {
@@ -111,6 +113,24 @@ func (r *professionRepository) Popularity(ctx context.Context, professions []ent
 		}
 	}
 	return result, nil
+}
+
+// LatestUserRiasecCode returns the RIASEC code of the student's most recent
+// Kenali Diri result; ok is false when the student has none yet.
+func (r *professionRepository) LatestUserRiasecCode(ctx context.Context, userID uuid.UUID) (string, bool, error) {
+	var codes []string
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT rc.riasec_code
+		FROM riasec_results rr
+		JOIN careerprofile_test_sessions s ON s.id = rr.test_session_id
+		JOIN riasec_codes rc ON rc.id = rr.riasec_code_id
+		WHERE s.user_id = ?
+		ORDER BY rr.calculated_at DESC, rr.id DESC
+		LIMIT 1`, userID).Scan(&codes).Error
+	if err != nil || len(codes) == 0 {
+		return "", false, err
+	}
+	return codes[0], true, nil
 }
 
 func applyProfessionFilters(query *gorm.DB, filters ProfessionFilters) *gorm.DB {
