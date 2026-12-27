@@ -220,6 +220,11 @@ func TestPaidYearlyPlusActivatesMembershipAndTokens(t *testing.T) {
 	db := setup(t)
 	t.Setenv("APP_MODE", "development")
 	u := newUser(t, db)
+	// Real accounts already hold a Standard row before their first purchase.
+	standard := plan(t, db, "Standard")
+	if err := db.Create(&entity.Memberships{UserID: u.ID, PlanName: entity.PlanNameStandard, PlanID: &standard.ID, IsActive: true}).Error; err != nil {
+		t.Fatal(err)
+	}
 	p := plan(t, db, "Plus")
 	year := activeDurations(p)[12]
 	method := "QRIS"
@@ -243,6 +248,9 @@ func TestPaidYearlyPlusActivatesMembershipAndTokens(t *testing.T) {
 	}
 	if m.PlanName != "Plus" || !m.IsActive || m.PaidCycleCount != 1 || m.ExpiredAt == nil {
 		t.Fatalf("membership = %s active=%v cycles=%d", m.PlanName, m.IsActive, m.PaidCycleCount)
+	}
+	if m.PlanID == nil || *m.PlanID != p.ID || m.DurationID == nil || *m.DurationID != year.ID {
+		t.Errorf("membership points at plan %v duration %v, want Plus %v / %v", m.PlanID, m.DurationID, p.ID, year.ID)
 	}
 	if want := time.Now().AddDate(1, 0, 0); m.ExpiredAt.Sub(want).Abs() > time.Hour {
 		t.Errorf("expires %v, want about %v", m.ExpiredAt, want)

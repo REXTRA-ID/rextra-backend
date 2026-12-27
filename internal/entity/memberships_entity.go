@@ -84,6 +84,10 @@ func (m *Memberships) Activate(plan *MembershipPlans, duration *PlanDuration) {
 
 	m.PlanID = &plan.ID
 	m.PlanName = plan.PlanName
+	// Keep the loaded associations in step: saving a row whose Plan still
+	// holds the previous plan would write that plan's id back.
+	m.Plan = plan
+	m.Duration = duration
 	m.DurationID = &duration.ID
 	m.DurationMonths = &duration.DurationMonths
 	m.StartedAt = &startedAt
