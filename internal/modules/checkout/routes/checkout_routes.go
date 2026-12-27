@@ -15,6 +15,8 @@ func ServeCheckout(app *gin.Engine, ctrl controller.CheckoutController, mw middl
 		r.POST("/calculate", ctrl.Calculate)
 		r.POST("/initiate", ctrl.Initiate)
 		r.GET("/channels", ctrl.GetPaymentChannels)
+		r.GET("/token-options", ctrl.TopupOptions)
+		r.POST("/token-topup", ctrl.InitiateTopup)
 		r.GET("/transactions", ctrl.GetTransactions)
 		r.GET("/transaction/:transactionId", ctrl.GetTransaction)
 		r.POST("/repeat/:transactionId", ctrl.Repeat)

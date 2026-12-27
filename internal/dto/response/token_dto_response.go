@@ -18,6 +18,8 @@ type (
 		Amount     int64     `json:"amount"`
 		Direction  string    `json:"direction"`
 		SourceType string    `json:"source_type"`
+		// Description says what the tokens were for, e.g. "Beli 30 token".
+		Description string `json:"description"`
 	}
 
 	TokenLedgerDetailDTOResponse struct {

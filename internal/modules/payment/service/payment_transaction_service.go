@@ -127,6 +127,7 @@ const membershipTokensExpire = false
 func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.DB, trx entity.PaymentTransactions, paidAt time.Time, rawBody []byte) error {
 		trx.MarkPaid(paidAt, rawBody)
 		if _, err := s.paymentRepo.Update(ctx, tx, trx); err != nil { return err }
+		if trx.ChangeType == entity.ChangeTypeTokenTopup { return creditTopup(tx, trx, paidAt) }
 
 		plan, err := s.planRepo.GetByID(ctx, tx, *trx.PlanID)
 		if err != nil { return fmt.Errorf("plan not found: %v", err) }
@@ -399,4 +400,39 @@ func normalizePagination(page, pageSize int) (int, int) {
 	if page < 0 { page = 0 }
 	if pageSize <= 0 { pageSize = 20 }
 	return page, pageSize
+}
+
+// creditTopup adds bought tokens to the wallet (they do not expire) and
+// records the top-up for the admin views. No plan changes and no points.
+func creditTopup(tx *gorm.DB, trx entity.PaymentTransactions, paidAt time.Time) error {
+	if err := tx.Exec(`INSERT INTO token_wallet (user_id, balance, updated_at) VALUES (?, 0, now()) ON CONFLICT (user_id) DO NOTHING`, trx.UserID).Error; err != nil {
+		return fmt.Errorf("failed create wallet: %v", err)
+	}
+	var wallet entity.TokenWallet
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", trx.UserID).First(&wallet).Error; err != nil {
+		return fmt.Errorf("failed lock wallet: %v", err)
+	}
+	ref := trx.ID
+	ledger := entity.TokenLedger{WalletID: wallet.ID, Direction: entity.DirectionIN, Amount: trx.TokenTopupAmount, BalanceBefore: wallet.Balance,
+		BalanceAfter: wallet.Balance + trx.TokenTopupAmount, SourceType: entity.SourceTypeTopup, ReferenceID: &ref,
+		Description: fmt.Sprintf("Beli %d token", trx.TokenTopupAmount), Metadata: entity.TokenLedgerMetadata{"transaction_id": trx.TransactionID}}
+	if err := tx.Omit(clause.Associations).Create(&ledger).Error; err != nil { return fmt.Errorf("failed create ledger: %v", err) }
+	if err := tx.Model(&wallet).Updates(map[string]any{"balance": ledger.BalanceAfter, "updated_at": gorm.Expr("now()")}).Error; err != nil {
+		return fmt.Errorf("failed add balance: %v", err)
+	}
+	// The membership mirrors the balance for /my/membership.
+	if err := tx.Model(&entity.Memberships{}).Where("user_id = ?", trx.UserID).
+		Update("current_token_balance", gorm.Expr("current_token_balance + ?", trx.TokenTopupAmount)).Error; err != nil {
+		return fmt.Errorf("failed update membership balance: %v", err)
+	}
+
+	kind := entity.TopupTypeCustom
+	if trx.TokenBundlePackageID != nil { kind = entity.TopupTypeBundle }
+	provider := string(entity.PaymentProviderXendit)
+	paid := paidAt.UTC()
+	topup := entity.TopupTransaction{UserID: trx.UserID, Type: kind, BundlePackageID: trx.TokenBundlePackageID, TokenAmount: trx.TokenTopupAmount,
+		TotalPriceRp: trx.TokenTopupPrice, Status: entity.TopupStatusSuccess, InvoiceID: trx.TransactionID, Provider: &provider,
+		PaidAt: &paid, LedgerID: &ledger.ID, Metadata: entity.TopupMetadata{"payment_method": trx.PaymentMethod, "admin_fee": trx.AdminFee}}
+	if err := tx.Omit(clause.Associations).Create(&topup).Error; err != nil { return fmt.Errorf("failed record topup: %v", err) }
+	return nil
 }

@@ -26,6 +26,15 @@ type CheckoutInitiateRequest struct {
 	PhoneNumber *string `json:"phone_number"`
 }
 
+// TokenTopupRequest buys a bundle (BundleID) or a custom amount
+// (TokenAmount), never both.
+type TokenTopupRequest struct {
+	BundleID      *string `json:"bundle_id"`
+	TokenAmount   int64   `json:"token_amount"`
+	PaymentMethod string  `json:"payment_method" binding:"required"`
+	PhoneNumber   *string `json:"phone_number"`
+}
+
 type CheckoutCancelRequest struct {
 	CancelReason string  `json:"cancel_reason" binding:"required,oneof=CHANGE_ORDER BUDGET NOT_NOW PAYMENT_ISSUE OTHER"`
 	CancelNote   *string `json:"cancel_note"`

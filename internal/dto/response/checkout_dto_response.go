@@ -121,6 +121,8 @@ type MyTransactionDetailResponse struct {
 	TotalAmount     int64  `json:"total_amount"`
 	PromoCode       string `json:"promo_code,omitempty"`
 	Items []MyTransactionItemDetail `json:"items"`
+	// TokenAmount: tokens bought (TOKEN_TOPUP) or added with the plan.
+	TokenAmount int64 `json:"token_amount"`
 	CancelReason string `json:"cancel_reason,omitempty"`
 	CancelNote   string `json:"cancel_note,omitempty"`
 	CreatedAt  string `json:"created_at"`
@@ -152,4 +154,29 @@ type PaymentChannelResponse struct {
 	MaxAmount int64 `json:"max_amount"`
 	// NeedsPhone: ask the user for the e-wallet's mobile number (OVO).
 	NeedsPhone bool `json:"needs_phone"`
+}
+
+// TokenTopupOptionsResponse is what the Token REXTRA page offers.
+type TokenTopupOptionsResponse struct {
+	Bundles   []TokenTopupBundle `json:"bundles"`
+	Tiers     []TokenPriceTier   `json:"tiers"`
+	MinTokens int64              `json:"min_tokens"`
+	MaxTokens int64              `json:"max_tokens"`
+	AdminFee  int64              `json:"admin_fee"`
+}
+
+type TokenTopupBundle struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	TokenAmount int64   `json:"token_amount"`
+	PriceRp     int64   `json:"price_rp"`
+	Label       *string `json:"label,omitempty"`
+}
+
+// TokenPriceTier: buying FromTokens..ToTokens (0 = no upper limit) tokens in
+// one transaction costs PricePerToken each.
+type TokenPriceTier struct {
+	FromTokens    int64 `json:"from_tokens"`
+	ToTokens      int64 `json:"to_tokens"`
+	PricePerToken int64 `json:"price_per_token"`
 }

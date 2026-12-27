@@ -28,6 +28,8 @@ const (
 	ChangeTypeRenewal     ChangeType = "RENEWAL"
 	ChangeTypeUpgrade     ChangeType = "UPGRADE"
 	ChangeTypeDowngrade   ChangeType = "DOWNGRADE"
+	// ChangeTypeTokenTopup buys tokens only; it has no plan or duration.
+	ChangeTypeTokenTopup ChangeType = "TOKEN_TOPUP"
 
 	PaymentProviderTripay PaymentProvider = "TRIPAY"
 	PaymentProviderXendit PaymentProvider = "XENDIT"

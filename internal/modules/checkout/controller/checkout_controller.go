@@ -24,6 +24,8 @@ type (
 		GetTransaction(ctx *gin.Context)
 		GetTransactions(ctx *gin.Context)
 		GetPaymentChannels(ctx *gin.Context)
+		TopupOptions(ctx *gin.Context)
+		InitiateTopup(ctx *gin.Context)
 	}
 
 	checkoutController struct {
@@ -77,21 +79,52 @@ func (c *checkoutController) Initiate(ctx *gin.Context) {
 	userID, _ := uuid.Parse(userIDStr)
 	result, err := c.svc.Initiate(ctx, userID, req)
 	if err != nil {
-		var pendingErr *service.ErrPendingTransactionExists
-		if errors.As(err, &pendingErr) {
-			ctx.JSON(http.StatusConflict, gin.H{
-				"success": false,
-				"message": "kamu masih punya transaksi yang belum dibayar, selesaikan atau batalkan dulu",
-				"data": gin.H{
-					"existing_pending_trx_id": pendingErr.TransactionID,
-				},
-			})
-			return
-		}
-		response.NewFailed("failed to initiate transaction", err).Send(ctx)
+		sendInitiateError(ctx, err)
 		return
 	}
 	response.NewSuccess("transaction initiated successfully", result).Send(ctx)
+}
+
+// sendInitiateError answers 409 with the unpaid transaction to open, or the
+// error itself.
+func sendInitiateError(ctx *gin.Context, err error) {
+	var pendingErr *service.ErrPendingTransactionExists
+	if errors.As(err, &pendingErr) {
+		ctx.JSON(http.StatusConflict, gin.H{
+			"success": false,
+			"message": "kamu masih punya transaksi yang belum dibayar, selesaikan atau batalkan dulu",
+			"data": gin.H{
+				"existing_pending_trx_id": pendingErr.TransactionID,
+			},
+		})
+		return
+	}
+	response.NewFailed("failed to initiate transaction", err).Send(ctx)
+}
+
+func (c *checkoutController) TopupOptions(ctx *gin.Context) {
+	result, err := c.svc.TopupOptions(ctx)
+	if err != nil {
+		response.NewFailed("failed to retrieve token options", err).Send(ctx)
+		return
+	}
+	response.NewSuccess("token options retrieved", result).Send(ctx)
+}
+
+func (c *checkoutController) InitiateTopup(ctx *gin.Context) {
+	var req dto_request.TokenTopupRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.NewFailed("failed get data from body", myerror.InvalidRequest(err)).Send(ctx)
+		return
+	}
+	userIDStr, _ := utils.GetUserIdFromCtx(ctx)
+	userID, _ := uuid.Parse(userIDStr)
+	result, err := c.svc.InitiateTopup(ctx, userID, req)
+	if err != nil {
+		sendInitiateError(ctx, err)
+		return
+	}
+	response.NewSuccess("token top-up initiated", result).Send(ctx)
 }
 
 func (c *checkoutController) Repeat(ctx *gin.Context) {

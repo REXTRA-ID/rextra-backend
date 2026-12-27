@@ -81,6 +81,7 @@ func (s *walletService) GetMyHistory(ctx context.Context, userID string, page in
 			Amount:     tokenLedger.Amount,
 			Direction:  string(tokenLedger.Direction),
 			SourceType: string(tokenLedger.SourceType),
+			Description: tokenLedger.Description,
 		})
 	}
 

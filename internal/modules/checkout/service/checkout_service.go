@@ -39,6 +39,8 @@ type (
 		GetTransaction(ctx context.Context, userID uuid.UUID, transactionID string) (dto_response.MyTransactionDetailResponse, error)
 		GetTransactions(ctx context.Context, userID uuid.UUID, req dto_request.MyTransactionFilterRequest) ([]dto_response.MyTransactionListResponse, int64, error)
 		GetPaymentChannels(ctx context.Context) ([]dto_response.PaymentChannelResponse, error)
+		TopupOptions(ctx context.Context) (dto_response.TokenTopupOptionsResponse, error)
+		InitiateTopup(ctx context.Context, userID uuid.UUID, req dto_request.TokenTopupRequest) (dto_response.CheckoutInitiateResponse, error)
 	}
 
 	checkoutService struct {
@@ -265,26 +267,12 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 	user, err := s.userRepo.GetByID(ctx, nil, userID)
 	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
 
-	channel, ok := xendit.FindChannel(req.PaymentMethod)
-	if !ok { return dto_response.CheckoutInitiateResponse{}, myerror.New("metode pembayaran tidak tersedia", myerror.Error_InvalidRequest) }
-	var mobileNumber string
-	if channel.NeedsPhone() {
-		phone := ""
-		if req.PhoneNumber != nil { phone = *req.PhoneNumber }
-		if mobileNumber, err = xendit.NormalizeMobileNumber(phone); err != nil {
-			return dto_response.CheckoutInitiateResponse{}, myerror.New(fmt.Sprintf("masukkan nomor HP %s yang valid, contoh 081234567890", channel.Name), myerror.Error_InvalidRequest)
-		}
-	}
 	amount := total + AdminFee
-	if amount < channel.Min || amount > channel.Max {
-		return dto_response.CheckoutInitiateResponse{}, myerror.New(fmt.Sprintf("%s hanya untuk pembayaran Rp%d sampai Rp%d", channel.Name, channel.Min, channel.Max), myerror.Error_InvalidRequest)
-	}
-	if s.gateway == nil || !s.gateway.Configured() { return dto_response.CheckoutInitiateResponse{}, myerror.New("pembayaran belum tersedia, coba lagi nanti", myerror.SystemError) }
+	channel, mobileNumber, err := s.paymentChannel(req.PaymentMethod, req.PhoneNumber, amount)
+	if err != nil { return dto_response.CheckoutInitiateResponse{}, err }
 
 	merchantRef := transactionID
-	// E-wallets close sooner on Xendit's side (ShopeePay 30 min, OVO 15);
-	// the expiry Xendit reports replaces this one below.
-	expiresAt := time.Now().UTC().Add(6 * time.Hour)
+	expiresAt := paymentExpiry()
 
 	var fromPlan *string
 	var fromDurationMonths *int
@@ -300,32 +288,67 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 		&parsedPlanID, &parsedDurationID, tokenBundlePackageID, tokenTopupAmount, tokenTopupPrice, subtotal, discountAmount, durationCredit, AdminFee, amount,
 		appliedPromoCode, req.PaymentMethod, merchantRef, user.Fullname, user.Email, items, &expiresAt,
 	)
-	// Save the pending row before asking Xendit, so a payment request never
-	// exists without our record of it.
-	created, err := s.repo.CreateTransaction(ctx, nil, newTrx)
-	if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
+	created, res, err := s.startPayment(ctx, newTrx, channel, mobileNumber,
+		fmt.Sprintf("REXTRA Club %s %d bulan", planDuration.Plan.PlanName, planDuration.DurationMonths))
+	if err != nil { return dto_response.CheckoutInitiateResponse{}, err }
 
+	if appliedPromoCode != nil { _ = s.promoRepo.RecordRedemption(ctx, *appliedPromoCode, userID, created.ID.String()) }
+	return res, nil
+}
+
+// paymentChannel checks the chosen method for this amount (admin fee
+// included) and, for OVO, the mobile number the bill goes to.
+func (s *checkoutService) paymentChannel(method string, phone *string, amount int64) (xendit.Channel, string, error) {
+	channel, ok := xendit.FindChannel(method)
+	if !ok { return xendit.Channel{}, "", myerror.New("metode pembayaran tidak tersedia", myerror.Error_InvalidRequest) }
+	var mobileNumber string
+	if channel.NeedsPhone() {
+		p := ""
+		if phone != nil { p = *phone }
+		var err error
+		if mobileNumber, err = xendit.NormalizeMobileNumber(p); err != nil {
+			return xendit.Channel{}, "", myerror.New(fmt.Sprintf("masukkan nomor HP %s yang valid, contoh 081234567890", channel.Name), myerror.Error_InvalidRequest)
+		}
+	}
+	if amount < channel.Min || amount > channel.Max {
+		return xendit.Channel{}, "", myerror.New(fmt.Sprintf("%s hanya untuk pembayaran Rp%d sampai Rp%d", channel.Name, channel.Min, channel.Max), myerror.Error_InvalidRequest)
+	}
+	if s.gateway == nil || !s.gateway.Configured() { return xendit.Channel{}, "", myerror.New("pembayaran belum tersedia, coba lagi nanti", myerror.SystemError) }
+	return channel, mobileNumber, nil
+}
+
+// paymentExpiry: e-wallets close sooner on Xendit's side (ShopeePay 30 min,
+// OVO 15); the expiry Xendit reports replaces this one.
+func paymentExpiry() time.Time { return time.Now().UTC().Add(6 * time.Hour) }
+
+// startPayment saves the pending row, then asks Xendit for the bill: a
+// payment request never exists without our record of it.
+func (s *checkoutService) startPayment(ctx context.Context, trx entity.PaymentTransactions, channel xendit.Channel, mobileNumber, description string) (entity.PaymentTransactions, dto_response.CheckoutInitiateResponse, error) {
+	none := dto_response.CheckoutInitiateResponse{}
+	created, err := s.repo.CreateTransaction(ctx, nil, trx)
+	if err != nil { return created, none, myerror.DatabaseError(err) }
+
+	var expiresAt time.Time
+	if created.ExpiresAt != nil { expiresAt = *created.ExpiresAt }
 	pr, err := s.gateway.CreatePaymentRequest(ctx, xendit.CreateRequest{
-		ReferenceID: transactionID, Amount: amount, Channel: channel, CustomerName: user.Fullname,
-		Description: fmt.Sprintf("REXTRA Club %s %d bulan", planDuration.Plan.PlanName, planDuration.DurationMonths),
-		ExpiresAt: expiresAt, ReturnURL: returnURL(), MobileNumber: mobileNumber,
+		ReferenceID: created.TransactionID, Amount: created.TotalAmount, Channel: channel, CustomerName: created.UserName,
+		Description: description, ExpiresAt: expiresAt, ReturnURL: returnURL(), MobileNumber: mobileNumber,
 	})
 	if err != nil {
 		// Xendit's own reason (e.g. a key without permission), never the key.
-		mylog.Errorf("xendit create payment request %s: %v", transactionID, err)
+		mylog.Errorf("xendit create payment request %s: %v", created.TransactionID, err)
 		created.MarkFailed([]byte(fmt.Sprintf(`{"error": %q}`, err.Error())))
 		_, _ = s.repo.UpdateTransaction(ctx, nil, created)
-		return dto_response.CheckoutInitiateResponse{}, myerror.New("gagal membuat tagihan pembayaran, coba lagi", myerror.SystemError)
+		return created, none, myerror.New("gagal membuat tagihan pembayaran, coba lagi", myerror.SystemError)
 	}
 	created.SetGatewayResponse(pr.ID, pr.VANumber(), pr.QRString(), pr.CheckoutURL(), pr.ExpiresAt())
-	if _, err := s.repo.UpdateTransaction(ctx, nil, created); err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.DatabaseError(err) }
+	if _, err := s.repo.UpdateTransaction(ctx, nil, created); err != nil { return created, none, myerror.DatabaseError(err) }
 
-	if appliedPromoCode != nil { _ = s.promoRepo.RecordRedemption(ctx, *appliedPromoCode, userID, created.ID.String()) }
-
-	res := dto_response.CheckoutInitiateResponse{TransactionID: transactionID, PaymentURL: pr.CheckoutURL(), PayCode: pr.VANumber(), QrString: pr.QRString(), TotalAmount: amount}
+	res := dto_response.CheckoutInitiateResponse{TransactionID: created.TransactionID, PaymentURL: pr.CheckoutURL(), PayCode: pr.VANumber(), QrString: pr.QRString(), TotalAmount: created.TotalAmount}
 	if created.ExpiresAt != nil { res.ExpiresAt = created.ExpiresAt.Format(time.RFC3339) }
-	return res, nil
+	return created, res, nil
 }
+
 
 // returnURL is where an e-wallet sends the user after paying.
 func returnURL() string {
@@ -473,6 +496,7 @@ func toTransactionDetailResponse(t entity.PaymentTransactions) dto_response.MyTr
 	if t.CancelReason != nil { res.CancelReason = string(*t.CancelReason) }
 	if t.CancelNote != nil { res.CancelNote = *t.CancelNote }
 	if t.PaidAt != nil { res.PaidAt = t.PaidAt.Format(time.RFC3339) }
+	res.TokenAmount = t.TokenTopupAmount
 	if t.ExpiresAt != nil { res.ExpiresAt = t.ExpiresAt.Format(time.RFC3339) }
 	if t.CanceledAt != nil { res.CanceledAt = t.CanceledAt.Format(time.RFC3339) }
 	var rawItems []dto_response.MyTransactionItemDetail; if err := json.Unmarshal(t.Items, &rawItems); err == nil { res.Items = rawItems }

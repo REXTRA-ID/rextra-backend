@@ -41,7 +41,13 @@ func (m *TopupMetadata) Scan(value any) error {
 
 // Value implements driver.Valuer
 func (m TopupMetadata) Value() (driver.Value, error) {
-	return json.Marshal(m)
+	// A string, not []byte: in simple-protocol mode Postgres reads bytes as
+	// bytea and refuses them for jsonb.
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
 }
 
 type TopupTransaction struct {

@@ -16,25 +16,33 @@ func strPtr(s string) *string {
 func SeedTokenBundles(db *gorm.DB) error {
 	mylog.Infof("[PROCESS] Seeding token bundles...")
 
+	// Six bundles at the RFS tier price (RFS Rextra Club G.2): the price a
+	// custom purchase of the same amount costs. Admins can lower it later.
 	bundles := []entity.TokenBundlePackage{
-		{Name: "Starter Pack", TokenAmount: 10, PriceRp: 15000, Label: strPtr("Hemat")},
-		{Name: "Basic Pack", TokenAmount: 25, PriceRp: 35000, Label: strPtr("Terjangkau")},
-		{Name: "Standard Pack", TokenAmount: 50, PriceRp: 70000, Label: strPtr("Populer")},
-		{Name: "Medium Pack", TokenAmount: 100, PriceRp: 130000, Label: strPtr("Terbaik")},
-		{Name: "Large Pack", TokenAmount: 200, PriceRp: 250000, Label: strPtr("Sultan")},
-		{Name: "Super Pack", TokenAmount: 500, PriceRp: 600000, Label: strPtr("Pro")},
-		{Name: "Ultra Pack", TokenAmount: 1000, PriceRp: 1100000, Label: strPtr("Enterprise")},
+		{Name: "Starter Pack", TokenAmount: 10, PriceRp: 9500, DisplayOrder: 1},
+		{Name: "Basic Pack", TokenAmount: 25, PriceRp: 22500, DisplayOrder: 2},
+		{Name: "Standard Pack", TokenAmount: 50, PriceRp: 45000, DisplayOrder: 3},
+		{Name: "Medium Pack", TokenAmount: 100, PriceRp: 90000, DisplayOrder: 4},
+		{Name: "Large Pack", TokenAmount: 250, PriceRp: 200000, DisplayOrder: 5},
+		{Name: "Super Pack", TokenAmount: 500, PriceRp: 400000, DisplayOrder: 6},
 	}
 
+	names := make([]string, 0, len(bundles))
 	for _, b := range bundles {
-		db.Clauses(clause.OnConflict{
+		b.IsActive = true
+		names = append(names, b.Name)
+		if err := db.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "name"}},
-			DoUpdates: clause.AssignmentColumns([]string{"token_amount", "price_rp", "label"}),
-		}).Create(&b)
+			DoUpdates: clause.AssignmentColumns([]string{"token_amount", "price_rp", "label", "display_order", "is_active"}),
+		}).Create(&b).Error; err != nil {
+			return err
+		}
 	}
-
-	return nil
+	// Bundles an older seed created (Ultra Pack) are switched off, not deleted:
+	// past purchases still point at them.
+	return db.Model(&entity.TokenBundlePackage{}).Where("name NOT IN ?", names).UpdateColumn("is_active", false).Error
 }
+
 
 func SeedPromos(db *gorm.DB) error {
 	mylog.Infof("[PROCESS] Seeding promo codes...")

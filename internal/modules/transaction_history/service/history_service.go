@@ -86,7 +86,7 @@ func mapMembershipToItem(r entity.PaymentTransactions) dto_response.HistoryTrans
 		Status:          string(r.PaymentStatus),
 		StatusLabel:     membershipStatusLabel(string(r.PaymentStatus)),
 		Amount:          r.TotalAmount,
-		Description:     fmt.Sprintf("Membership %s - %d Bulan", r.ToPlan, r.ToDurationMonths),
+		Description:     paymentDescription(r),
 		CreatedAt:       r.CreatedAt,
 		PaidAt:          r.PaidAt,
 		PaymentMethod:   r.PaymentMethod,
@@ -127,4 +127,11 @@ func topupStatusLabel(status string) string {
 	case "REFUNDED": return "Dikembalikan"
 	default: return status
 	}
+}
+
+func paymentDescription(r entity.PaymentTransactions) string {
+	if r.ChangeType == entity.ChangeTypeTokenTopup {
+		return fmt.Sprintf("Beli %d token", r.TokenTopupAmount)
+	}
+	return fmt.Sprintf("Membership %s - %d Bulan", r.ToPlan, r.ToDurationMonths)
 }
