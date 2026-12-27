@@ -32,7 +32,7 @@ func (r *userEntitlementRepository) GetActiveMembershipByUserID(ctx context.Cont
 
 func (r *userEntitlementRepository) GetEntitlementsByPlanDurationID(ctx context.Context, planDurationID *uuid.UUID) ([]entity.DurationAccessMapping, error) {
 	var mappings []entity.DurationAccessMapping
-	err := r.db.WithContext(ctx).Preload("Entitlement").Joins("JOIN entitlements ON entitlements.id = duration_access_mappings.entitlement_id").Where("duration_access_mappings.plan_duration_id = ? AND duration_access_mappings.status = 'aktif' AND entitlements.status = 'active'", *planDurationID).Find(&mappings).Error
+	err := r.db.WithContext(ctx).Preload("Entitlement.Feature").Joins("JOIN entitlements ON entitlements.id = duration_access_mappings.entitlement_id").Where("duration_access_mappings.plan_duration_id = ? AND duration_access_mappings.status = 'aktif' AND entitlements.status = 'active'", *planDurationID).Order("duration_access_mappings.created_at, duration_access_mappings.entitlement_key").Find(&mappings).Error
 	return mappings, err
 }
 
