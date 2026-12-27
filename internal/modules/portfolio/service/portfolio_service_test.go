@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	dto_request "rextra-backend/internal/dto/request"
 	"rextra-backend/internal/entity"
@@ -167,6 +168,9 @@ func TestPortfolioRejectsInvalidInput(t *testing.T) {
 		"finished no end":  func(r *dto_request.PortfolioActivityRequest) { r.EndDate = "" },
 		"end before start": func(r *dto_request.PortfolioActivityRequest) { r.EndDate = "2023-12-31" },
 		"long outcomes":    func(r *dto_request.PortfolioActivityRequest) { r.Outcomes = strings.Repeat("a", 1001) },
+		"finished but ends in the future": func(r *dto_request.PortfolioActivityRequest) {
+			r.StartDate, r.EndDate = "2026-03-05", "2999-02-27"
+		},
 	}
 	for name, mutate := range cases {
 		r := activity()
@@ -174,5 +178,33 @@ func TestPortfolioRejectsInvalidInput(t *testing.T) {
 		if _, err := svc.CreateActivity(ctx, user, sem.ID, r); status(err) != http.StatusBadRequest {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A finished activity may end today or earlier; one that ends later is
+// still running and must be saved as not finished.
+func TestPortfolioFinishedEndDate(t *testing.T) {
+	db := testDB(t)
+	svc := NewPortfolio(db)
+	ctx := context.Background()
+	user := newUser(t, db)
+	sem, err := svc.CreateSemester(ctx, user, dto_request.PortfolioSemesterRequest{Semester: 5, Status: "ongoing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	today := time.Now().In(latestIndonesianZone).Format("2006-01-02")
+	r := activity()
+	r.StartDate, r.EndDate = "2026-01-01", today
+	if _, err := svc.CreateActivity(ctx, user, sem.ID, r); err != nil {
+		t.Errorf("finished today: %v", err)
+	}
+
+	r = activity()
+	r.IsFinished = false
+	r.StartDate, r.EndDate = "2026-03-05", "2999-02-27"
+	got, err := svc.CreateActivity(ctx, user, sem.ID, r)
+	if err != nil || got.IsFinished {
+		t.Errorf("ongoing with future end: %+v %v", got, err)
 	}
 }
