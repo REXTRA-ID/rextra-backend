@@ -41,6 +41,9 @@ func (f *fakeXendit) CreatePaymentRequest(_ context.Context, req xendit.CreateRe
 	case xendit.KindQR:
 		pr.Actions = []xendit.Action{{Type: "PRESENT_TO_CUSTOMER", Descriptor: "QR_STRING", Value: "00020101021226660014ID.CO.QRIS"}}
 	case xendit.KindEWallet:
+		if req.Channel.NeedsPhone() {
+			break // OVO: the bill goes to the OVO app, no action to show
+		}
 		pr.Actions = []xendit.Action{{Type: "REDIRECT_CUSTOMER", Descriptor: "WEB_URL", Value: "https://ewallet.example/pay"}}
 	}
 	return pr, nil
@@ -70,6 +73,42 @@ func initiate(t *testing.T, db *gorm.DB, x *fakeXendit, u entity.User, planName 
 		PlanID: p.ID.String(), DurationID: d.ID.String(), PaymentMethod: method,
 	})
 	return res.TransactionID, err
+}
+
+func initiateOVO(t *testing.T, db *gorm.DB, x *fakeXendit, u entity.User, phone *string) (string, error) {
+	t.Helper()
+	p := plan(t, db, "Basic")
+	d := activeDurations(p)[1]
+	svc := checkout.NewService(db, x, newPaymentServiceWith(db, x))
+	res, err := svc.Initiate(context.Background(), u.ID, dto_request.CheckoutInitiateRequest{
+		PlanID: p.ID.String(), DurationID: d.ID.String(), PaymentMethod: "OVO", PhoneNumber: phone,
+	})
+	return res.TransactionID, err
+}
+
+// OVO sends the bill to the OVO app of the number the user typed, so the
+// number is required, and it reaches Xendit as +62.
+func TestOVONeedsTheUsersMobileNumber(t *testing.T) {
+	db := setup(t)
+	x := &fakeXendit{}
+	for _, phone := range []*string{nil, ptr(""), ptr("021555666")} {
+		if _, err := initiateOVO(t, db, x, standardUser(t, db), phone); err == nil {
+			t.Errorf("OVO with phone %v was accepted", phone)
+		}
+	}
+	if len(x.created) != 0 {
+		t.Fatalf("Xendit was asked %d times for an OVO bill without a valid number", len(x.created))
+	}
+	id, err := initiateOVO(t, db, x, standardUser(t, db), ptr("0812-3123-123"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(x.created) != 1 || x.created[0].MobileNumber != "+628123123123" || x.created[0].Channel.Code != "OVO" {
+		t.Fatalf("xendit request = %+v", x.created)
+	}
+	if trx := trxByID(t, db, id); trx.PaymentStatus != entity.PaymentStatusPending || trx.TotalAmount != 33500 {
+		t.Errorf("transaction = %+v", trx)
+	}
 }
 
 func trxByID(t *testing.T, db *gorm.DB, id string) entity.PaymentTransactions {
@@ -105,7 +144,7 @@ func TestInitiateCreatesXenditRequestForTheChosenMethod(t *testing.T) {
 	if q := trxByID(t, db, id2).QrString; q == nil || *q == "" {
 		t.Error("QRIS transaction has no QR string")
 	}
-	if _, err := initiate(t, db, x, standardUser(t, db), "Basic", 1, "OVO"); err == nil {
+	if _, err := initiate(t, db, x, standardUser(t, db), "Basic", 1, "GOPAY"); err == nil {
 		t.Error("a method that is not offered was accepted")
 	}
 }
@@ -192,6 +231,10 @@ func TestEveryChannelChargesTheAdminFee(t *testing.T) {
 		if c.AdminFee != 3500 {
 			t.Errorf("%s admin fee = %d, want 3500", c.Code, c.AdminFee)
 		}
+		// The app asks for a mobile number only where Xendit needs one.
+		if c.NeedsPhone != (c.Code == "OVO") {
+			t.Errorf("%s needs_phone = %v", c.Code, c.NeedsPhone)
+		}
 	}
 }
 
@@ -221,3 +264,5 @@ func TestInitiateWorksBeforeTheMembershipRowExists(t *testing.T) {
 		t.Errorf("plan after paying = %s, want Basic", m.PlanName)
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

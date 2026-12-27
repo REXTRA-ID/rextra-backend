@@ -22,6 +22,8 @@ type CheckoutInitiateRequest struct {
 	PromoCode            *string `json:"promo_code"`
 	UseCredit            bool    `json:"use_credit"`
 	PaymentMethod        string  `json:"payment_method" binding:"required"`
+	// PhoneNumber is the OVO number that approves the bill (OVO only).
+	PhoneNumber *string `json:"phone_number"`
 }
 
 type CheckoutCancelRequest struct {

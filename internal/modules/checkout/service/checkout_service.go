@@ -267,6 +267,14 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 
 	channel, ok := xendit.FindChannel(req.PaymentMethod)
 	if !ok { return dto_response.CheckoutInitiateResponse{}, myerror.New("metode pembayaran tidak tersedia", myerror.Error_InvalidRequest) }
+	var mobileNumber string
+	if channel.NeedsPhone() {
+		phone := ""
+		if req.PhoneNumber != nil { phone = *req.PhoneNumber }
+		if mobileNumber, err = xendit.NormalizeMobileNumber(phone); err != nil {
+			return dto_response.CheckoutInitiateResponse{}, myerror.New(fmt.Sprintf("masukkan nomor HP %s yang valid, contoh 081234567890", channel.Name), myerror.Error_InvalidRequest)
+		}
+	}
 	amount := total + AdminFee
 	if amount < channel.Min || amount > channel.Max {
 		return dto_response.CheckoutInitiateResponse{}, myerror.New(fmt.Sprintf("%s hanya untuk pembayaran Rp%d sampai Rp%d", channel.Name, channel.Min, channel.Max), myerror.Error_InvalidRequest)
@@ -300,7 +308,7 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 	pr, err := s.gateway.CreatePaymentRequest(ctx, xendit.CreateRequest{
 		ReferenceID: transactionID, Amount: amount, Channel: channel, CustomerName: user.Fullname,
 		Description: fmt.Sprintf("REXTRA Club %s %d bulan", planDuration.Plan.PlanName, planDuration.DurationMonths),
-		ExpiresAt: expiresAt, ReturnURL: returnURL(),
+		ExpiresAt: expiresAt, ReturnURL: returnURL(), MobileNumber: mobileNumber,
 	})
 	if err != nil {
 		// Xendit's own reason (e.g. a key without permission), never the key.
@@ -410,7 +418,7 @@ func (s *checkoutService) GetPaymentChannels(ctx context.Context) ([]dto_respons
 	if s.gateway == nil || !s.gateway.Configured() { return []dto_response.PaymentChannelResponse{}, nil }
 	res := make([]dto_response.PaymentChannelResponse, 0, len(xendit.Channels))
 	for _, ch := range xendit.Channels {
-		res = append(res, dto_response.PaymentChannelResponse{Code: ch.Code, Name: ch.Name, Group: ch.Group, AdminFee: AdminFee, MinAmount: ch.Min, MaxAmount: ch.Max})
+		res = append(res, dto_response.PaymentChannelResponse{Code: ch.Code, Name: ch.Name, Group: ch.Group, AdminFee: AdminFee, MinAmount: ch.Min, MaxAmount: ch.Max, NeedsPhone: ch.NeedsPhone()})
 	}
 	return res, nil
 }

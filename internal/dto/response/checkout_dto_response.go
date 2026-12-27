@@ -150,4 +150,6 @@ type PaymentChannelResponse struct {
 	AdminFee int64  `json:"admin_fee"`
 	MinAmount int64 `json:"min_amount"`
 	MaxAmount int64 `json:"max_amount"`
+	// NeedsPhone: ask the user for the e-wallet's mobile number (OVO).
+	NeedsPhone bool `json:"needs_phone"`
 }

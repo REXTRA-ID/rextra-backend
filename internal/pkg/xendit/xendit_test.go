@@ -46,3 +46,54 @@ func TestLinkAjaIsNotOffered(t *testing.T) {
 		}
 	}
 }
+
+// OVO has no payment page: Xendit pushes the bill to the OVO app of the
+// number sent, and refuses the request without one.
+func TestOVOSendsTheMobileNumber(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		_, _ = w.Write([]byte(`{"payment_request_id":"pr-1","status":"REQUIRES_ACTION","actions":[]}`))
+	}))
+	defer srv.Close()
+	ch, ok := FindChannel("OVO")
+	if !ok || !ch.NeedsPhone() || ch.Kind != KindEWallet {
+		t.Fatalf("OVO channel = %+v, offered %v", ch, ok)
+	}
+	if dana, _ := FindChannel("DANA"); dana.NeedsPhone() {
+		t.Error("DANA asks for a phone number")
+	}
+	_, err := New("xnd_development_test", srv.URL).CreatePaymentRequest(context.Background(), CreateRequest{
+		ReferenceID: "TRX-1", Amount: 33500, Channel: ch, MobileNumber: "+628123123123", ExpiresAt: time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	props, _ := body["channel_properties"].(map[string]any)
+	if props["account_mobile_number"] != "+628123123123" {
+		t.Errorf("channel_properties = %v", props)
+	}
+}
+
+// Users type their number the way they know it; Xendit wants +62.
+func TestNormalizeMobileNumber(t *testing.T) {
+	ok := map[string]string{
+		"081234567890":      "+6281234567890",
+		"0812-3456-7890":    "+6281234567890",
+		"0812 3456 7890":    "+6281234567890",
+		"6281234567890":     "+6281234567890",
+		"+62 812 3456 7890": "+6281234567890",
+		"81234567890":       "+6281234567890",
+	}
+	for in, want := range ok {
+		if got, err := NormalizeMobileNumber(in); err != nil || got != want {
+			t.Errorf("NormalizeMobileNumber(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "0812", "021555666777", "+6581234567", "08123abc4567", "08123456789012345"} {
+		if got, err := NormalizeMobileNumber(in); err == nil {
+			t.Errorf("NormalizeMobileNumber(%q) = %q, want an error", in, got)
+		}
+	}
+}

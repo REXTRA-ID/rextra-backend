@@ -48,8 +48,8 @@ type Channel struct {
 	Max   int64
 }
 
-// Channels offered in the app. OVO is left out until its required fields
-// are confirmed. Limits from docs.xendit.co/docs/available-payment-methods.
+// Channels offered in the app. Limits from
+// docs.xendit.co/docs/available-payment-methods.
 var Channels = []Channel{
 	{"QRIS", "QRIS", "QRIS", KindQR, 1, 10_000_000},
 	{"BRI_VIRTUAL_ACCOUNT", "BRI Virtual Account", "Virtual Account", KindVA, 1, 50_000_000},
@@ -61,7 +61,37 @@ var Channels = []Channel{
 	{"CIMB_VIRTUAL_ACCOUNT", "CIMB Niaga Virtual Account", "Virtual Account", KindVA, 1, 50_000_000},
 	{"DANA", "DANA", "E-Wallet", KindEWallet, 100, 20_000_000},
 	{"SHOPEEPAY", "ShopeePay", "E-Wallet", KindEWallet, 1, 20_000_000},
+	{"OVO", "OVO", "E-Wallet", KindEWallet, 100, 20_000_000},
 	// LINKAJA is not supported by Payments API v3 for Indonesia.
+}
+
+// NeedsPhone: the user approves the bill in the app of this mobile number,
+// so the number is required and there is no payment page.
+func (c Channel) NeedsPhone() bool { return c.Code == "OVO" }
+
+// ErrInvalidMobileNumber: not an Indonesian mobile number.
+var ErrInvalidMobileNumber = errors.New("xendit: not an Indonesian mobile number")
+
+// NormalizeMobileNumber turns 0812..., 62812..., +62 812-... or 812... into
+// +62812...; spaces and dashes are ignored.
+func NormalizeMobileNumber(s string) (string, error) {
+	d := strings.NewReplacer(" ", "", "-", "", ".", "").Replace(strings.TrimSpace(s))
+	d = strings.TrimPrefix(d, "+")
+	switch {
+	case strings.HasPrefix(d, "62"):
+		d = d[2:]
+	case strings.HasPrefix(d, "0"):
+		d = d[1:]
+	}
+	if !strings.HasPrefix(d, "8") || len(d) < 9 || len(d) > 12 {
+		return "", ErrInvalidMobileNumber
+	}
+	for _, r := range d {
+		if r < '0' || r > '9' {
+			return "", ErrInvalidMobileNumber
+		}
+	}
+	return "+62" + d, nil
 }
 
 // FindChannel returns the channel with this code.
@@ -83,6 +113,8 @@ type CreateRequest struct {
 	Description  string
 	ExpiresAt    time.Time
 	ReturnURL    string
+	// MobileNumber (+62...) for channels that NeedsPhone.
+	MobileNumber string
 }
 
 // Action tells the app how to pay: a VA number, a QR string or a URL.
@@ -226,6 +258,10 @@ func (c *HTTPClient) CreatePaymentRequest(ctx context.Context, req CreateRequest
 	case KindQR:
 		props["expires_at"] = req.ExpiresAt.UTC().Format(time.RFC3339)
 	case KindEWallet:
+		if req.Channel.NeedsPhone() {
+			props["account_mobile_number"] = req.MobileNumber
+			break
+		}
 		props["success_return_url"] = req.ReturnURL
 		props["failure_return_url"] = req.ReturnURL
 	}
