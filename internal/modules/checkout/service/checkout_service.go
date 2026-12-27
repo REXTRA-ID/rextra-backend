@@ -1,6 +1,7 @@
 package service
 
 import (
+	mylog "rextra-backend/internal/pkg/logger"
 	"os"
 	"context"
 	"encoding/json"
@@ -302,6 +303,8 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 		ExpiresAt: expiresAt, ReturnURL: returnURL(),
 	})
 	if err != nil {
+		// Xendit's own reason (e.g. a key without permission), never the key.
+		mylog.Errorf("xendit create payment request %s: %v", transactionID, err)
 		created.MarkFailed([]byte(fmt.Sprintf(`{"error": %q}`, err.Error())))
 		_, _ = s.repo.UpdateTransaction(ctx, nil, created)
 		return dto_response.CheckoutInitiateResponse{}, myerror.New("gagal membuat tagihan pembayaran, coba lagi", myerror.SystemError)
