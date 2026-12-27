@@ -18,7 +18,9 @@ import (
 	membershipRepository "rextra-backend/internal/modules/membership/repository"
 	"rextra-backend/internal/modules/payment"
 	"rextra-backend/internal/modules/pengaturan"
+	"rextra-backend/internal/modules/career_plan"
 	"rextra-backend/internal/modules/persona"
+	"rextra-backend/internal/modules/portfolio"
 	"rextra-backend/internal/modules/poin"
 	"rextra-backend/internal/modules/promo"
 	promoRepo "rextra-backend/internal/modules/promo/repository"
@@ -100,6 +102,8 @@ func NewRest() RestConfig {
 	cacheService := cache.New()
 	var exportService export.ExportService = export.New()
 	persona.InitModule(server, db, middleware)
+	career_plan.InitModule(server, db, middleware)
+	portfolio.InitModule(server, db, middleware)
 	kenalidiri.InitModule(server, db, middleware, cacheService, exportService)
 	jelajahprofesi.InitModule(server, db, middleware)
 
