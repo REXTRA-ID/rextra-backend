@@ -5,6 +5,7 @@ import (
 
 	dto_request "rextra-backend/internal/dto/request"
 	dto_response "rextra-backend/internal/dto/response"
+	"rextra-backend/internal/entity"
 	"rextra-backend/internal/modules/jelajah_profesi/repository"
 	myerror "rextra-backend/internal/pkg/error"
 	"rextra-backend/internal/utils"
@@ -67,15 +68,24 @@ func (s *professionService) ListProfessions(ctx context.Context, req dto_request
 		favMap, _ = s.favoriteRepo.GetFavoritedMap(ctx, userID, profIDs)
 	}
 
+	popularity, err := s.professionRepo.Popularity(ctx, professions)
+	if err != nil {
+		return dto_response.ProfessionListResponse{}, err
+	}
+
 	items := make([]dto_response.ProfessionListItem, 0, len(professions))
 	for _, p := range professions {
+		pop := popularity[p.ID]
 		items = append(items, dto_response.ProfessionListItem{
-			ID:              p.ID,
-			Slug:            p.Slug,
-			Name:            p.Name,
-			ImageURL:        p.ImageURL,
-			SubCategoryName: p.SubCategory.Name,
-			IsFavorited:     favMap[p.ID],
+			ID:               p.ID,
+			Slug:             p.Slug,
+			Name:             p.Name,
+			ImageURL:         p.ImageURL,
+			SubCategoryName:  p.SubCategory.Name,
+			MainCategoryName: p.MainCategory.Name,
+			IsFavorited:      favMap[p.ID],
+			PlanCount:        pop.PlanCount,
+			FavoriteCount:    pop.FavoriteCount,
 		})
 	}
 
@@ -112,6 +122,12 @@ func (s *professionService) GetProfessionDetail(ctx context.Context, slug string
 		isFav, _ = s.favoriteRepo.IsFavorited(ctx, userID, profession.ID)
 	}
 
+	popularity, err := s.professionRepo.Popularity(ctx, []entity.Profession{profession})
+	if err != nil {
+		return dto_response.ProfessionDetailResponse{}, err
+	}
+	pop := popularity[profession.ID]
+
 	resp := dto_response.ProfessionDetailResponse{
 		ID:                profession.ID,
 		Slug:              profession.Slug,
@@ -120,6 +136,8 @@ func (s *professionService) GetProfessionDetail(ctx context.Context, slug string
 		AboutDescription:  profession.AboutDescription,
 		RiasecDescription: profession.RiasecDescription,
 		IsFavorited:       isFav,
+		PlanCount:         pop.PlanCount,
+		FavoriteCount:     pop.FavoriteCount,
 		MainCategory: dto_response.ProfessionCategoryItem{
 			ID:   profession.MainCategory.ID,
 			Code: profession.MainCategory.Code,
