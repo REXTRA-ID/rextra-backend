@@ -244,7 +244,9 @@ func (s *membershipPlanService) GetCatalog(ctx context.Context, userID string) (
 			MarketingIntro: p.MarketingIntro, PricingInfo: fmt.Sprintf("Mulai dari Rp%d", p.BasePrice1M),
 			TokenBonusInfo: fmt.Sprintf("%d Token", p.BaseToken1M), ThemeColor: s.getThemeColor(p.PlanName),
 			CTA: dto_response.PlanCTAInfo{Label: ctaLabel, ChangeType: changeType, IsCurrent: isCurrent},
+			PlanBenefits: []string{},
 		}
+		if b, err := p.GetBenefits(); err == nil && b != nil { item.PlanBenefits = b }
 		
 		durations := append([]entity.PlanDuration(nil), p.PlanDurations...)
 		sort.Slice(durations, func(i, j int) bool { return durations[i].DurationMonths < durations[j].DurationMonths })

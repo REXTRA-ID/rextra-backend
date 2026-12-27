@@ -199,11 +199,13 @@ func (s *userMembershipService) GetDashboard(ctx context.Context, userID string)
 
 	// 2. Get Plan Details (for visual assets)
 	var tierLabel, emblemKey string
+	planBenefits := []string{}
 	if membership.PlanID != nil {
 		plan, err := s.membershipPlanRepo.GetByID(ctx, nil, *membership.PlanID)
 		if err == nil {
 			tierLabel = plan.TierLabel
 			emblemKey = plan.EmblemKey
+			if b, err := plan.GetBenefits(); err == nil && b != nil { planBenefits = b }
 		}
 	}
 
@@ -227,7 +229,7 @@ func (s *userMembershipService) GetDashboard(ctx context.Context, userID string)
 
 	resp := dto_response.MembershipDashboardResponse{
 		Membership: dto_response.MembershipStatusInfo{
-			PlanName: string(membership.PlanName), TierLabel: tierLabel, EmblemKey: emblemKey, StatusLabel: statusLabel, ActiveUntil: &activeUntil, RemainingDays: remainingDays,
+			PlanName: string(membership.PlanName), TierLabel: tierLabel, EmblemKey: emblemKey, StatusLabel: statusLabel, ActiveUntil: &activeUntil, RemainingDays: remainingDays, PlanBenefits: planBenefits,
 		},
 		Wallet: dto_response.TokenWalletInfo{TokenBalance: wallet.Balance},
 		UIState: dto_response.MembershipUIState{

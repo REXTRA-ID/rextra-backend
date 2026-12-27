@@ -14,6 +14,8 @@ type MembershipStatusInfo struct {
 	StatusLabel    string  `json:"status_label"` // e.g., "REXTRA CLUB"
 	ActiveUntil    *string `json:"active_until,omitempty"`
 	RemainingDays  int     `json:"remaining_days"`
+	// PlanBenefits are the plan's selling points, as set by the admin.
+	PlanBenefits []string `json:"plan_benefits"`
 }
 
 type TokenWalletInfo struct {

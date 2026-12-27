@@ -29,7 +29,7 @@ func SeederMembershipPlan(db *gorm.DB) error {
 		// Use OnConflict to avoid duplicate key error
 		err := db.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "plan_name"}},
-			DoUpdates: clause.AssignmentColumns([]string{"category", "tier_label", "description", "status", "pricing_mode", "duration_mode", "base_price1_m", "base_token1_m"}),
+			DoUpdates: clause.AssignmentColumns([]string{"category", "tier_label", "description", "status", "pricing_mode", "duration_mode", "base_price1_m", "base_token1_m", "benefits"}),
 		}).Create(&item).Error
 		if err != nil {
 			return err

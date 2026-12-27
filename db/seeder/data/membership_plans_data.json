@@ -31,7 +31,12 @@
         "pricing_mode": "manual",
         "duration_mode": "dengan_durasi",
         "base_price_1m": 30000,
-        "base_token_1m": 3
+        "base_token_1m": 3,
+        "benefits": [
+            "Akses semua fitur utama aplikasi (Persona REXTRA, Kenali Diri, Eksplorasi Karier, CV Generator)",
+            "Dapat 3 token AI per bulan untuk menggunakan fitur berbasis AI",
+            "Cocok untuk pengguna baru yang ingin mulai mengenali arah karier"
+        ]
     },
     {
         "plan_name": "Plus",
@@ -42,7 +47,13 @@
         "pricing_mode": "manual",
         "duration_mode": "dengan_durasi",
         "base_price_1m": 45000,
-        "base_token_1m": 5
+        "base_token_1m": 5,
+        "benefits": [
+            "Akses penuh ke semua fitur aplikasi",
+            "Dapat 5 token AI per bulan untuk menggunakan fitur berbasis AI",
+            "Prioritas dalam penggunaan fitur AI dan akses modul karier digital",
+            "Ideal bagi pengguna yang ingin bimbingan lebih intensif"
+        ]
     },
     {
         "plan_name": "Max",
@@ -53,6 +64,12 @@
         "pricing_mode": "manual",
         "duration_mode": "dengan_durasi",
         "base_price_1m": 75000,
-        "base_token_1m": 10
+        "base_token_1m": 10,
+        "benefits": [
+            "Akses premium dan tak terbatas ke seluruh fitur aplikasi",
+            "Dapat 10 token AI per bulan untuk menggunakan fitur berbasis AI",
+            "Termasuk fitur lanjutan: laporan perkembangan karier adaptif dan sesi mentoring eksklusif",
+            "Direkomendasikan bagi pengguna aktif yang ingin hasil maksimal dari fitur AI"
+        ]
     }
 ]

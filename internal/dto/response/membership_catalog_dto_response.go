@@ -24,6 +24,8 @@ type PlanCatalogItem struct {
 	
 	CTA            PlanCTAInfo          `json:"cta"`
 	Benefits       []FeatureBenefitGroup `json:"benefits"`
+	// PlanBenefits are the plan's selling points, as set by the admin.
+	PlanBenefits []string `json:"plan_benefits"`
 	// Active purchase options, shortest first (1 = bulanan, 12 = tahunan).
 	Durations []PlanCatalogDuration `json:"durations"`
 }
