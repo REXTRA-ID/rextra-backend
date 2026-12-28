@@ -188,6 +188,13 @@ func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.D
 			membership.CurrentTokenBalance += duration.TokenAmount
 		}
 
+		// A token bundle bought with the plan: its tokens land now too. The
+		// purchase stays one Club transaction, so no separate top-up record.
+		if trx.TokenTopupAmount > 0 {
+			if _, err := creditBoughtTokens(tx, trx); err != nil { return err }
+			membership.CurrentTokenBalance += int(trx.TokenTopupAmount)
+		}
+
 		// Points follow what was actually paid for the membership: 1 poin
 		// per Rp1.000, after promo and switch credit, without admin fee.
 		paid := value - trx.DurationCredit
@@ -405,21 +412,8 @@ func normalizePagination(page, pageSize int) (int, int) {
 // creditTopup adds bought tokens to the wallet (they do not expire) and
 // records the top-up for the admin views. No plan changes and no points.
 func creditTopup(tx *gorm.DB, trx entity.PaymentTransactions, paidAt time.Time) error {
-	if err := tx.Exec(`INSERT INTO token_wallet (user_id, balance, updated_at) VALUES (?, 0, now()) ON CONFLICT (user_id) DO NOTHING`, trx.UserID).Error; err != nil {
-		return fmt.Errorf("failed create wallet: %v", err)
-	}
-	var wallet entity.TokenWallet
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", trx.UserID).First(&wallet).Error; err != nil {
-		return fmt.Errorf("failed lock wallet: %v", err)
-	}
-	ref := trx.ID
-	ledger := entity.TokenLedger{WalletID: wallet.ID, Direction: entity.DirectionIN, Amount: trx.TokenTopupAmount, BalanceBefore: wallet.Balance,
-		BalanceAfter: wallet.Balance + trx.TokenTopupAmount, SourceType: entity.SourceTypeTopup, ReferenceID: &ref,
-		Description: fmt.Sprintf("Beli %d token", trx.TokenTopupAmount), Metadata: entity.TokenLedgerMetadata{"transaction_id": trx.TransactionID}}
-	if err := tx.Omit(clause.Associations).Create(&ledger).Error; err != nil { return fmt.Errorf("failed create ledger: %v", err) }
-	if err := tx.Model(&wallet).Updates(map[string]any{"balance": ledger.BalanceAfter, "updated_at": gorm.Expr("now()")}).Error; err != nil {
-		return fmt.Errorf("failed add balance: %v", err)
-	}
+	ledger, err := creditBoughtTokens(tx, trx)
+	if err != nil { return err }
 	// The membership mirrors the balance for /my/membership.
 	if err := tx.Model(&entity.Memberships{}).Where("user_id = ?", trx.UserID).
 		Update("current_token_balance", gorm.Expr("current_token_balance + ?", trx.TokenTopupAmount)).Error; err != nil {
@@ -435,4 +429,25 @@ func creditTopup(tx *gorm.DB, trx entity.PaymentTransactions, paidAt time.Time) 
 		PaidAt: &paid, LedgerID: &ledger.ID, Metadata: entity.TopupMetadata{"payment_method": trx.PaymentMethod, "admin_fee": trx.AdminFee}}
 	if err := tx.Omit(clause.Associations).Create(&topup).Error; err != nil { return fmt.Errorf("failed record topup: %v", err) }
 	return nil
+}
+
+// creditBoughtTokens adds the transaction's bought tokens to the wallet,
+// with a ledger entry. They do not expire.
+func creditBoughtTokens(tx *gorm.DB, trx entity.PaymentTransactions) (entity.TokenLedger, error) {
+	if err := tx.Exec(`INSERT INTO token_wallet (user_id, balance, updated_at) VALUES (?, 0, now()) ON CONFLICT (user_id) DO NOTHING`, trx.UserID).Error; err != nil {
+		return entity.TokenLedger{}, fmt.Errorf("failed create wallet: %v", err)
+	}
+	var wallet entity.TokenWallet
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", trx.UserID).First(&wallet).Error; err != nil {
+		return entity.TokenLedger{}, fmt.Errorf("failed lock wallet: %v", err)
+	}
+	ref := trx.ID
+	ledger := entity.TokenLedger{WalletID: wallet.ID, Direction: entity.DirectionIN, Amount: trx.TokenTopupAmount, BalanceBefore: wallet.Balance,
+		BalanceAfter: wallet.Balance + trx.TokenTopupAmount, SourceType: entity.SourceTypeTopup, ReferenceID: &ref,
+		Description: fmt.Sprintf("Beli %d token", trx.TokenTopupAmount), Metadata: entity.TokenLedgerMetadata{"transaction_id": trx.TransactionID}}
+	if err := tx.Omit(clause.Associations).Create(&ledger).Error; err != nil { return entity.TokenLedger{}, fmt.Errorf("failed create ledger: %v", err) }
+	if err := tx.Model(&wallet).Updates(map[string]any{"balance": ledger.BalanceAfter, "updated_at": gorm.Expr("now()")}).Error; err != nil {
+		return entity.TokenLedger{}, fmt.Errorf("failed add balance: %v", err)
+	}
+	return ledger, nil
 }

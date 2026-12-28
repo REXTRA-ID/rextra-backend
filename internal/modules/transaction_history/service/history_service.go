@@ -142,5 +142,9 @@ func paymentDescription(r entity.PaymentTransactions) string {
 	if r.ChangeType == entity.ChangeTypeTokenTopup {
 		return fmt.Sprintf("Beli %d token", r.TokenTopupAmount)
 	}
-	return fmt.Sprintf("Membership %s - %d Bulan", r.ToPlan, r.ToDurationMonths)
+	desc := fmt.Sprintf("Membership %s - %d Bulan", r.ToPlan, r.ToDurationMonths)
+	if r.TokenTopupAmount > 0 {
+		desc += fmt.Sprintf(" + %d token", r.TokenTopupAmount)
+	}
+	return desc
 }

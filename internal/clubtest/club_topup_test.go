@@ -253,3 +253,57 @@ func walletOrZero(db *gorm.DB, u entity.User) int64 {
 	}
 	return w.Balance
 }
+
+// A bundle added at plan checkout is paid with the plan, so its tokens land
+// with the plan's own, once, and the purchase is listed once.
+func TestBundleBoughtWithAPlanIsCredited(t *testing.T) {
+	db := setup(t)
+	bundles := seedBundles(t, db)
+	u := standardUser(t, db)
+	x := &fakeXendit{}
+	p := plan(t, db, "Basic")
+	d := activeDurations(p)[1]
+	b := bundles[50].ID.String()
+	svc := topupService(db, x)
+	res, err := svc.Initiate(context.Background(), u.ID, dto_request.CheckoutInitiateRequest{
+		PlanID: p.ID.String(), DurationID: d.ID.String(), PaymentMethod: "QRIS", TokenBundlePackageID: &b,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trx := trxByID(t, db, res.TransactionID); trx.TotalAmount != 30000+45000+3500 || trx.TokenTopupAmount != 50 {
+		t.Fatalf("transaction = %+v", trx)
+	}
+	before := walletOrZero(db, u)
+	x.status = xendit.StatusSucceeded
+	for i := 0; i < 2; i++ { // polling twice must not credit twice
+		if r, err := svc.GetTransaction(context.Background(), u.ID, res.TransactionID); err != nil || r.PaymentStatus != "paid" {
+			t.Fatalf("status = %s (%v), want paid", r.PaymentStatus, err)
+		}
+	}
+	want := int64(d.TokenAmount) + 50
+	if got := balance(t, db, u) - before; got != want {
+		t.Errorf("wallet grew by %d, want %d (plan %d + bundle 50)", got, want, d.TokenAmount)
+	}
+	var m entity.Memberships
+	must(t, db.Where("user_id = ?", u.ID).First(&m).Error)
+	if m.PlanName != "Basic" || int64(m.CurrentTokenBalance) != balance(t, db, u) {
+		t.Errorf("membership = %s with %d tokens, wallet %d", m.PlanName, m.CurrentTokenBalance, balance(t, db, u))
+	}
+	walletSvc := tokenSvc.NewWalletService(tokenRepo.NewTokenWalletRepository(db), tokenRepo.NewTokenLedgerRepository(db), db)
+	entries, _, err := walletSvc.GetMyHistory(context.Background(), u.ID.String(), 1, 10)
+	bought := 0
+	for _, e := range entries {
+		if e.Description == "Beli 50 token" && e.Amount == 50 && e.Direction == "IN" {
+			bought++
+		}
+	}
+	if err != nil || bought != 1 {
+		t.Errorf("wallet history = %+v (%v), want one \"Beli 50 token\" entry", entries, err)
+	}
+	hist := historySvc.NewHistoryService(historyRepo.NewHistoryRepository(db))
+	all, err := hist.GetTransactions(context.Background(), u.ID, dto_request.HistoryTransactionFilter{})
+	if err != nil || len(all.Items) != 1 || all.Items[0].Amount != 78500 || all.Items[0].Description != "Membership Basic - 1 Bulan + 50 token" {
+		t.Errorf("history = %+v (%v), want one Club row of Rp78.500 naming the tokens", all.Items, err)
+	}
+}
