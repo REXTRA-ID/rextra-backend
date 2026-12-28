@@ -425,7 +425,7 @@ func (s *checkoutService) GetTransaction(ctx context.Context, userID uuid.UUID, 
 
 func (s *checkoutService) GetTransactions(ctx context.Context, userID uuid.UUID, req dto_request.MyTransactionFilterRequest) ([]dto_response.MyTransactionListResponse, int64, error) {
 	pageSize := req.PageSize; if pageSize == 0 { pageSize = 20 }
-	filter := repository.GetTransactionsFilter{Page: req.Page, PageSize: pageSize, Status: req.Status}
+	filter := repository.GetTransactionsFilter{Page: req.Page, PageSize: pageSize, Status: req.Status, Category: req.Category, Search: req.Search}
 	trxs, total, err := s.repo.GetTransactionsByUserID(ctx, nil, userID, filter)
 	if err != nil { return nil, 0, myerror.DatabaseError(err) }
 	var res []dto_response.MyTransactionListResponse
@@ -509,6 +509,8 @@ func toTransactionListResponse(t entity.PaymentTransactions) dto_response.MyTran
 		PaymentStatus: string(t.PaymentStatus), TotalAmount: t.TotalAmount, CreatedAt: t.CreatedAt.Format(time.RFC3339),
 	}
 	if t.PaidAt != nil { res.PaidAt = t.PaidAt.Format(time.RFC3339) }
+	if t.ExpiresAt != nil { res.ExpiresAt = t.ExpiresAt.Format(time.RFC3339) }
+	res.TokenAmount = t.TokenTopupAmount
 	type rawItem struct { Type string; Name string; Description string }
 	var items []rawItem; if err := json.Unmarshal(t.Items, &items); err == nil {
 		max := 2; if len(items) < max { max = len(items) }

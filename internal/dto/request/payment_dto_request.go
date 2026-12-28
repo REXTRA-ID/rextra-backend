@@ -30,6 +30,11 @@ type MyTransactionFilterRequest struct {
 	Page     int    `form:"page" binding:"omitempty,min=0"`
 	PageSize int    `form:"page_size" binding:"omitempty,min=1,max=100"`
 	Status   string `form:"status" binding:"omitempty,oneof=pending paid failed expired cancelled"`
+	// Category: club (plans, with or without tokens) or token (anything
+	// that adds tokens).
+	Category string `form:"category" binding:"omitempty,oneof=club token"`
+	// Search: part of the transaction ID or of an item's name.
+	Search string `form:"search" binding:"omitempty,max=100"`
 }
 
 type CancelTransactionRequest struct {

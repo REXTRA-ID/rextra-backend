@@ -92,6 +92,8 @@ type MyTransactionListResponse struct {
 	Items         []MyTransactionItemPreview  `json:"items"`
 	CreatedAt     string                      `json:"created_at"`
 	PaidAt        string                      `json:"paid_at,omitempty"`
+	ExpiresAt     string                      `json:"expires_at,omitempty"`
+	TokenAmount   int64                       `json:"token_amount"`
 }
 
 type MyTransactionItemPreview struct {

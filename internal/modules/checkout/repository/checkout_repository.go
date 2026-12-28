@@ -3,6 +3,7 @@ package repository
 import (
 	"time"
 	"context"
+	"strings"
 	"rextra-backend/internal/entity"
 
 	"github.com/google/uuid"
@@ -27,6 +28,8 @@ type (
 		Page     int
 		PageSize int
 		Status   string
+		Category string
+		Search   string
 	}
 
 	checkoutRepository struct {
@@ -58,10 +61,21 @@ func (r *checkoutRepository) GetTransactionByTransactionID(ctx context.Context, 
 	return model, nil
 }
 
+// likeEscaper makes %, _ and \ in a search plain text for ILIKE.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
+
 func (r *checkoutRepository) GetTransactionsByUserID(ctx context.Context, tx *gorm.DB, userID uuid.UUID, filter GetTransactionsFilter) ([]entity.PaymentTransactions, int64, error) {
 	if tx == nil { tx = r.db }
 	query := tx.WithContext(ctx).Model(&entity.PaymentTransactions{}).Where("user_id = ?", userID)
 	if filter.Status != "" { query = query.Where("payment_status = ?", filter.Status) }
+	switch filter.Category {
+	case "club": query = query.Where("change_type <> ?", entity.ChangeTypeTokenTopup)
+	case "token": query = query.Where("(change_type = ? OR token_topup_amount > 0)", entity.ChangeTypeTokenTopup)
+	}
+	if q := strings.TrimSpace(filter.Search); q != "" {
+		like := "%" + likeEscaper.Replace(q) + "%"
+		query = query.Where(`(transaction_id ILIKE ? OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(items) = 'array' THEN items ELSE '[]'::jsonb END) AS item WHERE item->>'name' ILIKE ?))`, like, like)
+	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil { return nil, 0, err }
 	offset := filter.Page * filter.PageSize
