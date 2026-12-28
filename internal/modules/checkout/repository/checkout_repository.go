@@ -30,6 +30,7 @@ type (
 		Status   string
 		Category string
 		Search   string
+		State    string
 	}
 
 	checkoutRepository struct {
@@ -71,6 +72,14 @@ func (r *checkoutRepository) GetTransactionsByUserID(ctx context.Context, tx *go
 	switch filter.Category {
 	case "club": query = query.Where("change_type <> ?", entity.ChangeTypeTokenTopup)
 	case "token": query = query.Where("(change_type = ? OR token_topup_amount > 0)", entity.ChangeTypeTokenTopup)
+	}
+	now := time.Now().UTC()
+	switch filter.State {
+	case "success": query = query.Where("payment_status = ?", entity.PaymentStatusPaid)
+	case "pending": query = query.Where("payment_status = ? AND (expires_at IS NULL OR expires_at > ?)", entity.PaymentStatusPending, now)
+	case "failed": query = query.Where("(payment_status IN ? OR (payment_status = ? AND expires_at <= ?))",
+		[]entity.PaymentStatus{entity.PaymentStatusFailed, entity.PaymentStatusExpired}, entity.PaymentStatusPending, now)
+	case "cancelled": query = query.Where("payment_status = ?", entity.PaymentStatusCanceled)
 	}
 	if q := strings.TrimSpace(filter.Search); q != "" {
 		like := "%" + likeEscaper.Replace(q) + "%"

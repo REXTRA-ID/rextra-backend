@@ -80,6 +80,25 @@ type CheckoutRepeatResponse struct {
 	TokenBundlePackageID *string `json:"token_bundle_package_id,omitempty"`
 	PromoCode            *string `json:"promo_code,omitempty"`
 	PromoExpired         bool    `json:"promo_expired"`
+	// TokenAmount: the tokens bought, also when it was a custom amount.
+	TokenAmount int64 `json:"token_amount"`
+	// PlanAvailable: the plan and its length are still sold.
+	PlanAvailable bool `json:"plan_available"`
+	// BundleAvailable is false when the token bundle is no longer sold; the
+	// bundle is then left out.
+	BundleAvailable bool `json:"bundle_available"`
+	// PendingTransactionID: an invoice still waiting to be paid, which
+	// blocks a new one.
+	PendingTransactionID string `json:"pending_transaction_id,omitempty"`
+}
+
+type InvoiceLinkResponse struct {
+	URL       string `json:"url"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+type InvoiceEmailResponse struct {
+	Email string `json:"email"`
 }
 
 type MyTransactionListResponse struct {

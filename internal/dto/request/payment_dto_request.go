@@ -35,6 +35,9 @@ type MyTransactionFilterRequest struct {
 	Category string `form:"category" binding:"omitempty,oneof=club token"`
 	// Search: part of the transaction ID or of an item's name.
 	Search string `form:"search" binding:"omitempty,max=100"`
+	// State is the status the app shows: success, pending (still payable),
+	// failed (failed, expired, or pending past its deadline), cancelled.
+	State string `form:"state" binding:"omitempty,oneof=success pending failed cancelled"`
 }
 
 type CancelTransactionRequest struct {

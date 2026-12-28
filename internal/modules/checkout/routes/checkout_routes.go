@@ -8,6 +8,9 @@ import (
 )
 
 func ServeCheckout(app *gin.Engine, ctrl controller.CheckoutController, mw middleware.Middleware) {
+	// Signed, short-lived links: the browser that opens them has no login.
+	app.GET("/api/v1/checkout/invoice/download", ctrl.InvoiceDownload)
+
 	r := app.Group("/api/v1/checkout")
 	r.Use(mw.Authenticate())
 	{
@@ -23,5 +26,8 @@ func ServeCheckout(app *gin.Engine, ctrl controller.CheckoutController, mw middl
 		r.GET("/transaction/:transactionId", ctrl.GetTransaction)
 		r.POST("/repeat/:transactionId", ctrl.Repeat)
 		r.POST("/cancel/:transactionId", ctrl.Cancel)
+		r.GET("/transaction/:transactionId/invoice", ctrl.Invoice)
+		r.POST("/transaction/:transactionId/invoice-link", ctrl.InvoiceLink)
+		r.POST("/transaction/:transactionId/invoice-email", ctrl.EmailInvoice)
 	}
 }

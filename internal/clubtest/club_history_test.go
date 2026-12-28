@@ -6,6 +6,7 @@ import (
 	"time"
 
 	dto_request "rextra-backend/internal/dto/request"
+	dto_response "rextra-backend/internal/dto/response"
 	"rextra-backend/internal/entity"
 
 	"github.com/google/uuid"
@@ -114,5 +115,110 @@ func TestHistoryRowsCarryTheDeadlineAndTokens(t *testing.T) {
 	must(t, err)
 	if len(res) != 1 || res[0].ExpiresAt != trx.ExpiresAt.Format(time.RFC3339) || res[0].TokenAmount != 25 {
 		t.Fatalf("row = %+v", res)
+	}
+}
+
+// Filter status (user's request, 2026-12-28) follows what the app shows: a
+// pending invoice past its deadline is Gagal, not Menunggu Pembayaran.
+func TestHistoryStateFilterMatchesWhatTheAppShows(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	paid := historyTrx(t, db, u, entity.ChangeTypeNewPurchase, 0, planItems, entity.PaymentStatusPaid)
+	waiting := historyTrx(t, db, u, entity.ChangeTypeNewPurchase, 0, planItems, entity.PaymentStatusPending)
+	late := historyTrx(t, db, u, entity.ChangeTypeNewPurchase, 0, planItems, entity.PaymentStatusPending)
+	must(t, db.Model(&late).Update("expires_at", time.Now().Add(-time.Minute)).Error)
+	expired := historyTrx(t, db, u, entity.ChangeTypeTokenTopup, 25, tokenItems, entity.PaymentStatusExpired)
+	failed := historyTrx(t, db, u, entity.ChangeTypeTokenTopup, 25, tokenItems, entity.PaymentStatusFailed)
+	cancelled := historyTrx(t, db, u, entity.ChangeTypeTokenTopup, 25, tokenItems, entity.PaymentStatusCanceled)
+
+	for state, want := range map[string][]string{
+		"success":   {paid.TransactionID},
+		"pending":   {waiting.TransactionID},
+		"failed":    {late.TransactionID, expired.TransactionID, failed.TransactionID},
+		"cancelled": {cancelled.TransactionID},
+	} {
+		got := history(t, db, u, dto_request.MyTransactionFilterRequest{State: state})
+		set := map[string]bool{}
+		for _, id := range got {
+			set[id] = true
+		}
+		ok := len(got) == len(want)
+		for _, id := range want {
+			ok = ok && set[id]
+		}
+		if !ok {
+			t.Errorf("state %s = %v, want %v", state, got, want)
+		}
+	}
+}
+
+func repeatOf(t *testing.T, db *gorm.DB, u entity.User, id string) dto_response.CheckoutRepeatResponse {
+	t.Helper()
+	res, err := topupService(db, &fakeXendit{}).Repeat(context.Background(), u.ID, id)
+	must(t, err)
+	return res
+}
+
+// Ulangi Transaksi for a token top-up brings back the same bundle, or the
+// same amount when it was a custom one or the bundle is gone.
+func TestRepeatTokenTopupKeepsTheAmount(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	bundles := seedBundles(t, db)
+	b25 := bundles[25]
+
+	custom := historyTrx(t, db, u, entity.ChangeTypeTokenTopup, 37, tokenItems, entity.PaymentStatusCanceled)
+	if r := repeatOf(t, db, u, custom.TransactionID); r.TokenAmount != 37 || r.TokenBundlePackageID != nil || !r.BundleAvailable || r.ChangeType != "TOKEN_TOPUP" {
+		t.Errorf("custom repeat = %+v", r)
+	}
+
+	byBundle := historyTrx(t, db, u, entity.ChangeTypeTokenTopup, 25, tokenItems, entity.PaymentStatusExpired)
+	must(t, db.Model(&byBundle).Update("token_bundle_package_id", b25.ID).Error)
+	if r := repeatOf(t, db, u, byBundle.TransactionID); r.TokenAmount != 25 || r.TokenBundlePackageID == nil || *r.TokenBundlePackageID != b25.ID.String() {
+		t.Errorf("bundle repeat = %+v", r)
+	}
+
+	must(t, db.Model(&b25).Update("is_active", false).Error)
+	if r := repeatOf(t, db, u, byBundle.TransactionID); r.TokenAmount != 25 || r.TokenBundlePackageID != nil || r.BundleAvailable {
+		t.Errorf("inactive bundle repeat = %+v", r)
+	}
+}
+
+// For a plan, the same plan and length if they are still sold; the app
+// sends the user to the plan list otherwise.
+func TestRepeatPlanChecksItIsStillSold(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	p := plan(t, db, "Plus")
+	month := activeDurations(p)[1]
+	trx := historyTrx(t, db, u, entity.ChangeTypeNewPurchase, 0, planItems, entity.PaymentStatusCanceled)
+	must(t, db.Model(&trx).Updates(map[string]any{"plan_id": p.ID, "duration_id": month.ID}).Error)
+
+	if r := repeatOf(t, db, u, trx.TransactionID); !r.PlanAvailable || r.PlanID == nil || *r.DurationID != month.ID.String() {
+		t.Errorf("repeat = %+v", r)
+	}
+	must(t, db.Model(&entity.PlanDuration{}).Where("id = ?", month.ID).Update("is_active", false).Error)
+	if r := repeatOf(t, db, u, trx.TransactionID); r.PlanAvailable {
+		t.Errorf("inactive duration still available: %+v", r)
+	}
+	must(t, db.Model(&entity.PlanDuration{}).Where("id = ?", month.ID).Update("is_active", true).Error)
+	must(t, db.Model(&entity.MembershipPlans{}).Where("id = ?", p.ID).Update("status", entity.PlanStatusInactive).Error)
+	if r := repeatOf(t, db, u, trx.TransactionID); r.PlanAvailable {
+		t.Errorf("inactive plan still available: %+v", r)
+	}
+}
+
+// A new invoice cannot be made while another one waits to be paid: the
+// repeat says which one, so the app can open it instead.
+func TestRepeatPointsToTheWaitingInvoice(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	old := historyTrx(t, db, u, entity.ChangeTypeTokenTopup, 25, tokenItems, entity.PaymentStatusCanceled)
+	if r := repeatOf(t, db, u, old.TransactionID); r.PendingTransactionID != "" {
+		t.Fatalf("pending = %q with nothing waiting", r.PendingTransactionID)
+	}
+	waiting := historyTrx(t, db, u, entity.ChangeTypeTokenTopup, 10, tokenItems, entity.PaymentStatusPending)
+	if r := repeatOf(t, db, u, old.TransactionID); r.PendingTransactionID != waiting.TransactionID {
+		t.Errorf("pending = %q, want %q", r.PendingTransactionID, waiting.TransactionID)
 	}
 }

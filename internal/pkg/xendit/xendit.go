@@ -66,6 +66,16 @@ var Channels = []Channel{
 	// LINKAJA is not supported by Payments API v3 for Indonesia.
 }
 
+// ChannelName is a method's name as shown to users, or the code itself.
+func ChannelName(code string) string {
+	for _, ch := range Channels {
+		if ch.Code == code {
+			return ch.Name
+		}
+	}
+	return code
+}
+
 // NeedsPhone: the user approves the bill in the app of this mobile number,
 // so the number is required and there is no payment page.
 func (c Channel) NeedsPhone() bool { return c.Code == "OVO" }

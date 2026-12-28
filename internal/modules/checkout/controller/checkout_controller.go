@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	dto_request "rextra-backend/internal/dto/request"
+	dto_response "rextra-backend/internal/dto/response"
 	"rextra-backend/internal/modules/checkout/service"
 	myerror "rextra-backend/internal/pkg/error"
 	"rextra-backend/internal/pkg/response"
@@ -28,6 +29,10 @@ type (
 		InitiateTopup(ctx *gin.Context)
 		CalculateTopup(ctx *gin.Context)
 		ListPromos(ctx *gin.Context)
+		Invoice(ctx *gin.Context)
+		InvoiceLink(ctx *gin.Context)
+		InvoiceDownload(ctx *gin.Context)
+		EmailInvoice(ctx *gin.Context)
 	}
 
 	checkoutController struct {
@@ -167,6 +172,58 @@ func (c *checkoutController) GetTransaction(ctx *gin.Context) {
 		return
 	}
 	response.NewSuccess("transaction retrieved", result).Send(ctx)
+}
+
+func sendPDF(ctx *gin.Context, pdf []byte, name string) {
+	ctx.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+// Invoice: the PDF of a paid transaction, for the logged-in owner.
+func (c *checkoutController) Invoice(ctx *gin.Context) {
+	userIDStr, _ := utils.GetUserIdFromCtx(ctx)
+	userID, _ := uuid.Parse(userIDStr)
+	pdf, name, err := c.svc.Invoice(ctx, userID, ctx.Param("transactionId"))
+	if err != nil {
+		response.NewFailed("failed to build invoice", err).Send(ctx)
+		return
+	}
+	sendPDF(ctx, pdf, name)
+}
+
+// InvoiceLink: a short-lived download link the browser can open.
+func (c *checkoutController) InvoiceLink(ctx *gin.Context) {
+	userIDStr, _ := utils.GetUserIdFromCtx(ctx)
+	userID, _ := uuid.Parse(userIDStr)
+	res, err := c.svc.InvoiceLink(ctx, userID, ctx.Param("transactionId"))
+	if err != nil {
+		response.NewFailed("failed to create invoice link", err).Send(ctx)
+		return
+	}
+	response.NewSuccess("invoice link created", res).Send(ctx)
+}
+
+// InvoiceDownload serves a signed link; it needs no login.
+func (c *checkoutController) InvoiceDownload(ctx *gin.Context) {
+	pdf, name, err := c.svc.InvoiceByToken(ctx, ctx.Query("token"))
+	if err != nil {
+		response.NewFailed("invalid invoice link", err).Send(ctx)
+		return
+	}
+	sendPDF(ctx, pdf, name)
+}
+
+// EmailInvoice sends the invoice to the account's email.
+func (c *checkoutController) EmailInvoice(ctx *gin.Context) {
+	userIDStr, _ := utils.GetUserIdFromCtx(ctx)
+	userID, _ := uuid.Parse(userIDStr)
+	email, err := c.svc.EmailInvoice(ctx, userID, ctx.Param("transactionId"))
+	if err != nil {
+		response.NewFailed("failed to send invoice", err).Send(ctx)
+		return
+	}
+	response.NewSuccess("invoice sent", dto_response.InvoiceEmailResponse{Email: email}).Send(ctx)
 }
 
 func (c *checkoutController) GetTransactions(ctx *gin.Context) {

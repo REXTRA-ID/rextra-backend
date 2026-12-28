@@ -1,6 +1,7 @@
 package mailer
 
 import (
+	"io"
 	"os"
 	"strconv"
 
@@ -20,6 +21,12 @@ type (
 		emailConfig *EmailConfig
 		Body        string
 		Error       error
+		attachments []attachment
+	}
+
+	attachment struct {
+		name string
+		data []byte
 	}
 )
 
@@ -42,7 +49,19 @@ func New() Mailer {
 		AuthPassword: os.Getenv("SMTP_AUTH_PASSWORD"),
 	}
 
-	return Mailer{emailConfig, "", nil}
+	return Mailer{emailConfig: emailConfig}
+}
+
+// Attach adds a file to the email.
+func (m Mailer) Attach(name string, data []byte) Mailer {
+	m.attachments = append(m.attachments, attachment{name, data})
+	return m
+}
+
+// SetBodyRaw sets an HTML body built by the caller.
+func (m Mailer) SetBodyRaw(html string) Mailer {
+	m.Body = html
+	return m
 }
 
 func (m Mailer) Send(toEmail, subject string) Mailer {
@@ -51,6 +70,13 @@ func (m Mailer) Send(toEmail, subject string) Mailer {
 	mailer.SetHeader("To", toEmail)
 	mailer.SetHeader("Subject", subject)
 	mailer.SetBody("text/html", m.Body)
+	for _, a := range m.attachments {
+		data := a.data
+		mailer.Attach(a.name, gomail.SetCopyFunc(func(w io.Writer) error {
+			_, err := w.Write(data)
+			return err
+		}))
+	}
 
 	dialer := gomail.NewDialer(
 		m.emailConfig.Host,

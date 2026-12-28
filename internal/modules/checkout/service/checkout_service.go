@@ -43,6 +43,10 @@ type (
 		InitiateTopup(ctx context.Context, userID uuid.UUID, req dto_request.TokenTopupRequest) (dto_response.CheckoutInitiateResponse, error)
 		CalculateTopup(ctx context.Context, userID uuid.UUID, req dto_request.TokenTopupCalculateRequest) (dto_response.TokenTopupCalculateResponse, error)
 		ListPromos(ctx context.Context, userID uuid.UUID, req dto_request.PromoListRequest) ([]dto_response.PromoInfo, error)
+		Invoice(ctx context.Context, userID uuid.UUID, transactionID string) ([]byte, string, error)
+		InvoiceLink(ctx context.Context, userID uuid.UUID, transactionID string) (dto_response.InvoiceLinkResponse, error)
+		InvoiceByToken(ctx context.Context, token string) ([]byte, string, error)
+		EmailInvoice(ctx context.Context, userID uuid.UUID, transactionID string) (string, error)
 	}
 
 	checkoutService struct {
@@ -366,10 +370,30 @@ func (s *checkoutService) Repeat(ctx context.Context, userID uuid.UUID, transact
 		return dto_response.CheckoutRepeatResponse{}, myerror.New("hanya transaksi yang dibatalkan atau gagal yang bisa diulangi", myerror.Error_InvalidRequest)
 	}
 
-	res := dto_response.CheckoutRepeatResponse{ChangeType: string(trx.ChangeType)}
+	res := dto_response.CheckoutRepeatResponse{ChangeType: string(trx.ChangeType), TokenAmount: trx.TokenTopupAmount, BundleAvailable: true}
+	db := s.db.WithContext(ctx)
 	if trx.PlanID != nil { id := trx.PlanID.String(); res.PlanID = &id }
 	if trx.DurationID != nil { id := trx.DurationID.String(); res.DurationID = &id }
-	if trx.TokenBundlePackageID != nil { id := trx.TokenBundlePackageID.String(); res.TokenBundlePackageID = &id }
+	if trx.PlanID != nil && trx.DurationID != nil {
+		var sold int64
+		if err := db.Model(&entity.PlanDuration{}).
+			Joins("JOIN membership_plans ON membership_plans.id = plan_durations.plan_id").
+			Where("plan_durations.id = ? AND plan_durations.plan_id = ? AND plan_durations.is_active AND membership_plans.status = ?", *trx.DurationID, *trx.PlanID, entity.PlanStatusActive).
+			Count(&sold).Error; err != nil { return dto_response.CheckoutRepeatResponse{}, myerror.DatabaseError(err) }
+		res.PlanAvailable = sold > 0
+	}
+	if trx.TokenBundlePackageID != nil {
+		var sold int64
+		if err := db.Model(&entity.TokenBundlePackage{}).Where("id = ? AND is_active", *trx.TokenBundlePackageID).Count(&sold).Error; err != nil {
+			return dto_response.CheckoutRepeatResponse{}, myerror.DatabaseError(err)
+		}
+		if sold > 0 { id := trx.TokenBundlePackageID.String(); res.TokenBundlePackageID = &id } else { res.BundleAvailable = false }
+	}
+	if waiting, err := s.repo.GetPendingTransactionByUserID(ctx, nil, userID); err == nil {
+		res.PendingTransactionID = waiting.TransactionID
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return dto_response.CheckoutRepeatResponse{}, myerror.DatabaseError(err)
+	}
 
 	if trx.PromoCode != nil {
 		purchase := promoPurchase{PlanName: trx.ToPlan, MembershipPrice: trx.SubtotalAmount - trx.TokenTopupPrice, TokenPrice: trx.TokenTopupPrice}
@@ -425,7 +449,7 @@ func (s *checkoutService) GetTransaction(ctx context.Context, userID uuid.UUID, 
 
 func (s *checkoutService) GetTransactions(ctx context.Context, userID uuid.UUID, req dto_request.MyTransactionFilterRequest) ([]dto_response.MyTransactionListResponse, int64, error) {
 	pageSize := req.PageSize; if pageSize == 0 { pageSize = 20 }
-	filter := repository.GetTransactionsFilter{Page: req.Page, PageSize: pageSize, Status: req.Status, Category: req.Category, Search: req.Search}
+	filter := repository.GetTransactionsFilter{Page: req.Page, PageSize: pageSize, Status: req.Status, Category: req.Category, Search: req.Search, State: req.State}
 	trxs, total, err := s.repo.GetTransactionsByUserID(ctx, nil, userID, filter)
 	if err != nil { return nil, 0, myerror.DatabaseError(err) }
 	var res []dto_response.MyTransactionListResponse
