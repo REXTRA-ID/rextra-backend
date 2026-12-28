@@ -1,0 +1,21 @@
+package routes
+
+import (
+	"rextra-backend/internal/middleware"
+	"rextra-backend/internal/modules/exploration/controller"
+
+	"github.com/gin-gonic/gin"
+)
+
+func ServeExploration(app *gin.Engine, c *controller.ExplorationController, m middleware.Middleware) {
+	r := app.Group("/api/v1/exploration", m.Authenticate())
+	{
+		r.GET("/types", c.Types)
+		r.GET("/activities", c.List)
+		r.POST("/activities", c.Create)
+		r.GET("/activities/:id", c.Get)
+		r.PUT("/activities/:id", c.Update)
+		r.DELETE("/activities/:id", c.Delete)
+		r.POST("/activities/:id/portfolio", c.SaveToPortfolio)
+	}
+}
