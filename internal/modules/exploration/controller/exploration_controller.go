@@ -98,3 +98,29 @@ func (c *ExplorationController) SaveToPortfolio(ctx *gin.Context) {
 		send(ctx, "save activity to portfolio", data, err)
 	}
 }
+
+func (c *ExplorationController) CatalogFilters(ctx *gin.Context) {
+	data, err := c.service.CatalogFilters(ctx)
+	send(ctx, "get catalog filters", data, err)
+}
+
+func (c *ExplorationController) Catalog(ctx *gin.Context) {
+	uid, ok := userID(ctx)
+	if !ok {
+		return
+	}
+	var q dto_request.ExplorationCatalogQuery
+	if err := ctx.ShouldBindQuery(&q); err != nil {
+		response.NewFailed("failed get query", myerror.InvalidRequest(err)).Send(ctx)
+		return
+	}
+	data, err := c.service.Catalog(ctx, uid, q)
+	send(ctx, "get catalog", data, err)
+}
+
+func (c *ExplorationController) CatalogItem(ctx *gin.Context) {
+	if uid, ok := userID(ctx); ok {
+		data, err := c.service.CatalogItem(ctx, uid, ctx.Param("id"))
+		send(ctx, "get catalog item", data, err)
+	}
+}

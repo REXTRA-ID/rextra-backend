@@ -58,11 +58,17 @@ type (
 		Update(ctx context.Context, userID, id string, req dto_request.ExplorationActivityRequest) (dto_response.ExplorationActivity, error)
 		Delete(ctx context.Context, userID, id string) error
 		SaveToPortfolio(ctx context.Context, userID, id string, req dto_request.ExplorationToPortfolioRequest) (dto_response.PortfolioActivity, error)
+		CatalogFilters(ctx context.Context) (dto_response.ExplorationCatalogFilters, error)
+		Catalog(ctx context.Context, userID string, q dto_request.ExplorationCatalogQuery) (dto_response.ExplorationCatalogPage, error)
+		CatalogItem(ctx context.Context, userID, id string) (dto_response.ExplorationCatalogItem, error)
 	}
-	explorationService struct{ db *gorm.DB }
+	explorationService struct {
+		db  *gorm.DB
+		now func() time.Time
+	}
 )
 
-func New(db *gorm.DB) ExplorationService { return &explorationService{db: db} }
+func New(db *gorm.DB) ExplorationService { return &explorationService{db: db, now: time.Now} }
 
 func (s *explorationService) Types() []dto_response.ExplorationType { return activityTypes }
 
@@ -180,6 +186,9 @@ func response(a entity.ExplorationActivity) dto_response.ExplorationActivity {
 	if a.PortfolioActivityID != nil {
 		out.PortfolioActivityID = ptr(a.PortfolioActivityID.String())
 	}
+	if a.CatalogItemID != nil {
+		out.CatalogItemID = ptr(a.CatalogItemID.String())
+	}
 	return out
 }
 
@@ -223,9 +232,20 @@ func (s *explorationService) Create(ctx context.Context, userID string, req dto_
 	if err != nil {
 		return dto_response.ExplorationActivity{}, err
 	}
+	var item *entity.ExplorationCatalogItem
+	if req.CatalogItemID != "" {
+		if item, err = s.trackable(ctx, uid, req.CatalogItemID); err != nil {
+			return dto_response.ExplorationActivity{}, err
+		}
+		a.CatalogItemID = &item.ID
+	}
 	if stages == nil && a.HasSelection {
 		for i, name := range suggestedStages {
 			stages = append(stages, entity.ExplorationStage{Position: i, Name: name, Status: "waiting"})
+		}
+		// From the catalog, the registration deadline dates the first stage.
+		if item != nil {
+			stages[0].Date = item.RegistrationDeadline
 		}
 	}
 	a.Stages = stages

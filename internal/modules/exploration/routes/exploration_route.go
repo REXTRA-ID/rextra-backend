@@ -17,5 +17,8 @@ func ServeExploration(app *gin.Engine, c *controller.ExplorationController, m mi
 		r.PUT("/activities/:id", c.Update)
 		r.DELETE("/activities/:id", c.Delete)
 		r.POST("/activities/:id/portfolio", c.SaveToPortfolio)
+		r.GET("/catalog/filters", c.CatalogFilters)
+		r.GET("/catalog", c.Catalog)
+		r.GET("/catalog/:id", c.CatalogItem)
 	}
 }

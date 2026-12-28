@@ -26,6 +26,7 @@ func Migrate(db *gorm.DB) error {
 		&entity.CareerPlan{},
 		&entity.PortfolioSemester{},
 		&entity.PortfolioActivity{},
+		&entity.ExplorationCatalogItem{},
 		&entity.ExplorationActivity{},
 		&entity.ExplorationStage{},
 		// &entity.Riasec{},

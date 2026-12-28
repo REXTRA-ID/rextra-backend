@@ -19,6 +19,25 @@ type ExplorationActivityRequest struct {
 	Link         string                     `json:"link"`
 	Notes        string                     `json:"notes"`
 	Stages       *[]ExplorationStageRequest `json:"stages"`
+	// CatalogItemID, on create only, links the activity to a Jelajah
+	// Kegiatan item.
+	CatalogItemID string `json:"catalog_item_id"`
+}
+
+// ExplorationCatalogQuery filters Jelajah Kegiatan. Label values are the
+// internal ones (online, on_site, stipend, ...).
+type ExplorationCatalogQuery struct {
+	Group        string `form:"group"`
+	Type         string `form:"type"`
+	Mode         string `form:"mode"`
+	WorkScheme   string `form:"work_scheme"`
+	Compensation string `form:"compensation"`
+	Cost         string `form:"cost"`
+	Duration     string `form:"duration"`
+	City         string `form:"city"`
+	Search       string `form:"search"`
+	Page         int    `form:"page"`
+	Limit        int    `form:"limit"`
 }
 
 // ExplorationToPortfolioRequest saves a finished activity as a portfolio entry.
