@@ -7,6 +7,7 @@ import (
 	"os"
 	"context"
 	"errors"
+	"strings"
 	"fmt"
 	"math"
 	"time"
@@ -127,6 +128,7 @@ const membershipTokensExpire = false
 func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.DB, trx entity.PaymentTransactions, paidAt time.Time, rawBody []byte) error {
 		trx.MarkPaid(paidAt, rawBody)
 		if _, err := s.paymentRepo.Update(ctx, tx, trx); err != nil { return err }
+		if err := recordPromoUse(tx, trx); err != nil { return err }
 		if trx.ChangeType == entity.ChangeTypeTokenTopup { return creditTopup(tx, trx, paidAt) }
 
 		plan, err := s.planRepo.GetByID(ctx, tx, *trx.PlanID)
@@ -164,7 +166,7 @@ func (s *paymentTransactionService) activatePaid(ctx context.Context, tx *gorm.D
 			if _, err := s.membershipRepo.Create(ctx, tx, membership); err != nil { return fmt.Errorf("failed create membership: %v", err) }
 		}
 
-		value := trx.SubtotalAmount - trx.TokenTopupPrice - trx.DiscountAmount
+		value := trx.SubtotalAmount - trx.TokenTopupPrice - (trx.DiscountAmount - trx.TokenDiscountAmount)
 		if value < 0 { value = 0 }
 		lastCycle, _ := s.cycleRepo.GetLastCycleNumber(ctx, tx, membership.ID)
 		cycle := entity.NewSubscriptionCycle(membership.ID, trx.DurationID, string(plan.PlanName), plan.TierLabel, duration.DurationMonths, periodStart, trx.TotalAmount, *trx.PaymentMethod, trx.TransactionID, lastCycle+1)
@@ -425,9 +427,30 @@ func creditTopup(tx *gorm.DB, trx entity.PaymentTransactions, paidAt time.Time) 
 	provider := string(entity.PaymentProviderXendit)
 	paid := paidAt.UTC()
 	topup := entity.TopupTransaction{UserID: trx.UserID, Type: kind, BundlePackageID: trx.TokenBundlePackageID, TokenAmount: trx.TokenTopupAmount,
-		TotalPriceRp: trx.TokenTopupPrice, Status: entity.TopupStatusSuccess, InvoiceID: trx.TransactionID, Provider: &provider,
+		TotalPriceRp: trx.TokenTopupPrice - trx.TokenDiscountAmount, Status: entity.TopupStatusSuccess, InvoiceID: trx.TransactionID, Provider: &provider,
 		PaidAt: &paid, LedgerID: &ledger.ID, Metadata: entity.TopupMetadata{"payment_method": trx.PaymentMethod, "admin_fee": trx.AdminFee}}
 	if err := tx.Omit(clause.Associations).Create(&topup).Error; err != nil { return fmt.Errorf("failed record topup: %v", err) }
+	return nil
+}
+
+// recordPromoUse counts the transaction's promo now that it is paid: the
+// promo's quota is used only by paid transactions (user's decision,
+// 2026-12-28). A promo deleted since checkout is not counted.
+func recordPromoUse(tx *gorm.DB, trx entity.PaymentTransactions) error {
+	if trx.PromoCode == nil || trx.DiscountAmount == 0 { return nil }
+	var d entity.Discounts
+	err := tx.Where("UPPER(code) = ?", strings.ToUpper(*trx.PromoCode)).First(&d).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) { return nil }
+	if err != nil { return fmt.Errorf("failed find promo: %v", err) }
+	var plan *string
+	if trx.ChangeType != entity.ChangeTypeTokenTopup { p := trx.ToPlan; plan = &p }
+	r := entity.NewDiscountRedemption(d.ID, trx.UserID, trx.TransactionID, d.Code, plan, trx.UserName, string(d.AppliesTo),
+		trx.SubtotalAmount, trx.DiscountAmount, trx.SubtotalAmount-trx.DiscountAmount)
+	if err := tx.Omit(clause.Associations).Create(&r).Error; err != nil { return fmt.Errorf("failed record promo use: %v", err) }
+	if err := tx.Model(&entity.Discounts{}).Where("id = ?", d.ID).
+		Update("current_redemptions", gorm.Expr("current_redemptions + 1")).Error; err != nil {
+		return fmt.Errorf("failed count promo use: %v", err)
+	}
 	return nil
 }
 

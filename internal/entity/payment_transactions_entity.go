@@ -65,6 +65,9 @@ type PaymentTransactions struct {
 
 	SubtotalAmount int64 `json:"subtotal_amount" gorm:"not null;default:0"`
 	DiscountAmount int64 `json:"discount_amount" gorm:"not null;default:0"`
+	// TokenDiscountAmount is the share of DiscountAmount taken off the
+	// tokens; the rest came off the plan.
+	TokenDiscountAmount int64 `json:"token_discount_amount" gorm:"not null;default:0"`
 	DurationCredit int64 `json:"duration_credit" gorm:"not null;default:0"`
 	AdminFee       int64 `json:"admin_fee" gorm:"not null;default:0"`
 	TotalAmount    int64 `json:"total_amount" gorm:"not null;default:0"`

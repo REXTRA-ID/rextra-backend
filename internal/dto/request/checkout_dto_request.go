@@ -33,6 +33,23 @@ type TokenTopupRequest struct {
 	TokenAmount   int64   `json:"token_amount"`
 	PaymentMethod string  `json:"payment_method" binding:"required"`
 	PhoneNumber   *string `json:"phone_number"`
+	PromoCode     *string `json:"promo_code"`
+}
+
+// TokenTopupCalculateRequest prices a token purchase before paying.
+type TokenTopupCalculateRequest struct {
+	BundleID    *string `json:"bundle_id"`
+	TokenAmount int64   `json:"token_amount"`
+	PromoCode   *string `json:"promo_code"`
+}
+
+// PromoListRequest names the purchase the promo list is for: a plan
+// duration, tokens (a bundle or an amount), or both.
+type PromoListRequest struct {
+	PlanID      string `form:"plan_id"`
+	DurationID  string `form:"duration_id"`
+	BundleID    string `form:"bundle_id"`
+	TokenAmount int64  `form:"token_amount"`
 }
 
 type CheckoutCancelRequest struct {

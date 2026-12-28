@@ -41,12 +41,13 @@ type (
 		GetPaymentChannels(ctx context.Context) ([]dto_response.PaymentChannelResponse, error)
 		TopupOptions(ctx context.Context) (dto_response.TokenTopupOptionsResponse, error)
 		InitiateTopup(ctx context.Context, userID uuid.UUID, req dto_request.TokenTopupRequest) (dto_response.CheckoutInitiateResponse, error)
+		CalculateTopup(ctx context.Context, userID uuid.UUID, req dto_request.TokenTopupCalculateRequest) (dto_response.TokenTopupCalculateResponse, error)
+		ListPromos(ctx context.Context, userID uuid.UUID, req dto_request.PromoListRequest) ([]dto_response.PromoInfo, error)
 	}
 
 	checkoutService struct {
 		repo         repository.CheckoutRepository
 		planRepo     PlanRepository
-		promoRepo    PromoRepository
 		userRepo     UserRepository
 		gateway      xendit.Client
 		settler      PaymentSettler
@@ -57,7 +58,6 @@ type (
 func NewCheckoutService(
 	repo repository.CheckoutRepository,
 	planRepo PlanRepository,
-	promoRepo PromoRepository,
 	userRepo UserRepository,
 	gateway xendit.Client,
 	settler PaymentSettler,
@@ -66,7 +66,6 @@ func NewCheckoutService(
 	return &checkoutService{
 		repo:         repo,
 		planRepo:     planRepo,
-		promoRepo:    promoRepo,
 		userRepo:     userRepo,
 		gateway:      gateway,
 		settler:      settler,
@@ -118,8 +117,6 @@ func (s *checkoutService) Prepare(ctx context.Context, userID uuid.UUID, req dto
 		}
 	}
 
-	voucherCount, _ := s.promoRepo.CountEligibleVouchers(ctx, req.PlanID)
-	publicDiscounts, _ := s.promoRepo.GetPublicDiscounts(ctx, "MEMBERSHIP")
 	bundles, err := s.repo.GetActiveTokenBundles(ctx, nil)
 	if err != nil { return dto_response.CheckoutPrepareResponse{}, myerror.DatabaseError(err) }
 
@@ -143,18 +140,23 @@ func (s *checkoutService) Prepare(ctx context.Context, userID uuid.UUID, req dto
 		})
 	}
 
-	var eligibleDiscounts []dto_response.CheckoutDiscountInfo
-	for _, d := range publicDiscounts {
-		// Filter by plan if targets specified
-		if d.MembershipPlanTargets != nil {
-			var targets []string
-			json.Unmarshal(d.MembershipPlanTargets, &targets)
-			matched := false
-			for _, t := range targets { if strings.EqualFold(t, string(plan.PlanName)) { matched = true; break } }
-			if !matched { continue }
+	// The promo row counts the public promos usable for the plan; its
+	// cheapest duration stands for the plan until one is picked.
+	purchase := promoPurchase{PlanName: string(plan.PlanName)}
+	for _, d := range plan.PlanDurations {
+		if d.IsActive && (purchase.MembershipPrice == 0 || d.FinalPrice < purchase.MembershipPrice) {
+			purchase.MembershipPrice = d.FinalPrice
 		}
+	}
+	promos, err := s.promoInfos(ctx, userID, purchase)
+	if err != nil { return dto_response.CheckoutPrepareResponse{}, err }
+	voucherCount := 0
+	eligibleDiscounts := []dto_response.CheckoutDiscountInfo{}
+	for _, p := range promos {
+		if !p.Eligible { continue }
+		voucherCount++
 		eligibleDiscounts = append(eligibleDiscounts, dto_response.CheckoutDiscountInfo{
-			ID: d.ID.String(), Code: d.Code, Name: d.Name, Description: d.Description, DiscountType: string(d.DiscountType), Value: d.Value,
+			Code: p.Code, Name: p.Name, Description: p.Description, DiscountType: p.DiscountType, Value: p.Value,
 		})
 	}
 
@@ -184,9 +186,11 @@ func (s *checkoutService) Calculate(ctx context.Context, userID uuid.UUID, req d
 	subtotal := membershipPrice + tokenPrice
 	var discountAmount int64
 	promoApplied, promoErrMsg, promoCode := false, "", ""
-	if req.PromoCode != nil && *req.PromoCode != "" {
-		discount, err := s.promoRepo.ValidateAndCalculateDiscount(ctx, *req.PromoCode, req.PlanID, subtotal)
-		if err != nil { promoErrMsg = err.Error() } else { discountAmount = discount; promoApplied = true; promoCode = *req.PromoCode }
+	if req.PromoCode != nil && strings.TrimSpace(*req.PromoCode) != "" {
+		q, msg, err := applyPromo(s.db.WithContext(ctx), userID, *req.PromoCode,
+			promoPurchase{PlanName: string(planDuration.Plan.PlanName), MembershipPrice: membershipPrice, TokenPrice: tokenPrice})
+		if err != nil { return dto_response.CheckoutCalculateResponse{}, myerror.DatabaseError(err) }
+		if msg != "" { promoErrMsg = msg } else { discountAmount = q.Amount; promoApplied = true; promoCode = q.Promo.Code }
 	}
 
 	// The server decides what the purchase is and, for a plan switch, the
@@ -247,14 +251,10 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 	}
 
 	subtotal := membershipPrice + tokenTopupPrice
-	var discountAmount int64
-	var appliedPromoCode *string
-	if req.PromoCode != nil && *req.PromoCode != "" {
-		discount, err := s.promoRepo.ValidateAndCalculateDiscount(ctx, *req.PromoCode, req.PlanID, subtotal)
-		if err != nil { return dto_response.CheckoutInitiateResponse{}, myerror.New(fmt.Sprintf("kode promo tidak valid: %s", err.Error()), myerror.Error_InvalidRequest) }
-		discountAmount = discount
-		appliedPromoCode = req.PromoCode
-	}
+	promo, appliedPromoCode, err := promoForPayment(s.db.WithContext(ctx), userID, req.PromoCode,
+		promoPurchase{PlanName: string(planDuration.Plan.PlanName), MembershipPrice: membershipPrice, TokenPrice: tokenTopupPrice})
+	if err != nil { return dto_response.CheckoutInitiateResponse{}, err }
+	discountAmount := promo.Amount
 
 	durationCredit := quote.Credit
 
@@ -288,11 +288,10 @@ func (s *checkoutService) Initiate(ctx context.Context, userID uuid.UUID, req dt
 		&parsedPlanID, &parsedDurationID, tokenBundlePackageID, tokenTopupAmount, tokenTopupPrice, subtotal, discountAmount, durationCredit, AdminFee, amount,
 		appliedPromoCode, req.PaymentMethod, merchantRef, user.Fullname, user.Email, items, &expiresAt,
 	)
-	created, res, err := s.startPayment(ctx, newTrx, channel, mobileNumber,
+	newTrx.TokenDiscountAmount = promo.TokenPart
+	_, res, err := s.startPayment(ctx, newTrx, channel, mobileNumber,
 		fmt.Sprintf("REXTRA Club %s %d bulan", planDuration.Plan.PlanName, planDuration.DurationMonths))
 	if err != nil { return dto_response.CheckoutInitiateResponse{}, err }
-
-	if appliedPromoCode != nil { _ = s.promoRepo.RecordRedemption(ctx, *appliedPromoCode, userID, created.ID.String()) }
 	return res, nil
 }
 
@@ -373,9 +372,10 @@ func (s *checkoutService) Repeat(ctx context.Context, userID uuid.UUID, transact
 	if trx.TokenBundlePackageID != nil { id := trx.TokenBundlePackageID.String(); res.TokenBundlePackageID = &id }
 
 	if trx.PromoCode != nil {
-		planID := ""; if trx.PlanID != nil { planID = trx.PlanID.String() }
-		_, err := s.promoRepo.ValidateAndCalculateDiscount(ctx, *trx.PromoCode, planID, 0)
-		if err != nil { res.PromoExpired = true } else { res.PromoCode = trx.PromoCode }
+		purchase := promoPurchase{PlanName: trx.ToPlan, MembershipPrice: trx.SubtotalAmount - trx.TokenTopupPrice, TokenPrice: trx.TokenTopupPrice}
+		_, msg, err := applyPromo(s.db.WithContext(ctx), userID, *trx.PromoCode, purchase)
+		if err != nil { return dto_response.CheckoutRepeatResponse{}, myerror.DatabaseError(err) }
+		if msg != "" { res.PromoExpired = true } else { res.PromoCode = trx.PromoCode }
 	}
 	return res, nil
 }

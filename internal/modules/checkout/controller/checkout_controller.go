@@ -26,6 +26,8 @@ type (
 		GetPaymentChannels(ctx *gin.Context)
 		TopupOptions(ctx *gin.Context)
 		InitiateTopup(ctx *gin.Context)
+		CalculateTopup(ctx *gin.Context)
+		ListPromos(ctx *gin.Context)
 	}
 
 	checkoutController struct {
@@ -194,4 +196,36 @@ func (c *checkoutController) GetPaymentChannels(ctx *gin.Context) {
 		return
 	}
 	response.NewSuccess("payment channels retrieved", result).Send(ctx)
+}
+
+func (c *checkoutController) CalculateTopup(ctx *gin.Context) {
+	var req dto_request.TokenTopupCalculateRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.NewFailed("failed get data from body", myerror.InvalidRequest(err)).Send(ctx)
+		return
+	}
+	userIDStr, _ := utils.GetUserIdFromCtx(ctx)
+	userID, _ := uuid.Parse(userIDStr)
+	result, err := c.svc.CalculateTopup(ctx, userID, req)
+	if err != nil {
+		response.NewFailed("failed to calculate token top-up", err).Send(ctx)
+		return
+	}
+	response.NewSuccess("token top-up calculated", result).Send(ctx)
+}
+
+func (c *checkoutController) ListPromos(ctx *gin.Context) {
+	var req dto_request.PromoListRequest
+	if err := ctx.ShouldBindQuery(&req); err != nil {
+		response.NewFailed("failed get data from query", myerror.InvalidRequest(err)).Send(ctx)
+		return
+	}
+	userIDStr, _ := utils.GetUserIdFromCtx(ctx)
+	userID, _ := uuid.Parse(userIDStr)
+	result, err := c.svc.ListPromos(ctx, userID, req)
+	if err != nil {
+		response.NewFailed("failed to retrieve promos", err).Send(ctx)
+		return
+	}
+	response.NewSuccess("promos retrieved", result).Send(ctx)
 }

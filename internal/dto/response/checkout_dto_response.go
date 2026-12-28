@@ -180,3 +180,33 @@ type TokenPriceTier struct {
 	ToTokens      int64 `json:"to_tokens"`
 	PricePerToken int64 `json:"price_per_token"`
 }
+
+// PromoInfo is a public promo as the Promo REXTRA page shows it, with
+// whether it fits the purchase and what it would cut.
+type PromoInfo struct {
+	Code              string   `json:"code"`
+	Name              string   `json:"name"`
+	Description       string   `json:"description"`
+	AppliesTo         string   `json:"applies_to"`
+	DiscountType      string   `json:"discount_type"`
+	Value             float64  `json:"value"`
+	MaxDiscountAmount *int64   `json:"max_discount_amount,omitempty"`
+	MinPurchaseAmount *int64   `json:"min_purchase_amount,omitempty"`
+	EndsAt            *string  `json:"ends_at,omitempty"`
+	Remaining         *int     `json:"remaining,omitempty"`
+	PlanTargets       []string `json:"plan_targets,omitempty"`
+	Eligible          bool     `json:"eligible"`
+	Reason            string   `json:"reason,omitempty"`
+	DiscountAmount    int64    `json:"discount_amount"`
+}
+
+type TokenTopupCalculateResponse struct {
+	TokenAmount    int64  `json:"token_amount"`
+	TokenPrice     int64  `json:"token_price"`
+	DiscountAmount int64  `json:"discount_amount"`
+	AdminFee       int64  `json:"admin_fee"`
+	TotalAmount    int64  `json:"total_amount"`
+	PromoApplied   bool   `json:"promo_applied"`
+	PromoCode      string `json:"promo_code,omitempty"`
+	PromoErrMsg    string `json:"promo_err_msg,omitempty"`
+}

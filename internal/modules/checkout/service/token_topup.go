@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	dto_request "rextra-backend/internal/dto/request"
 	dto_response "rextra-backend/internal/dto/response"
@@ -76,37 +77,16 @@ func (s *checkoutService) InitiateTopup(ctx context.Context, userID uuid.UUID, r
 		return none, &ErrPendingTransactionExists{TransactionID: existingPending.TransactionID}
 	}
 
-	var bundleID *uuid.UUID
-	var tokens, price int64
-	hasBundle := req.BundleID != nil && *req.BundleID != ""
-	switch {
-	case hasBundle && req.TokenAmount != 0:
-		return none, myerror.New("pilih paket token atau isi jumlah token, bukan keduanya", myerror.Error_InvalidRequest)
-	case hasBundle:
-		id, err := uuid.Parse(*req.BundleID)
-		if err != nil {
-			return none, myerror.RecordNotFound("paket token")
-		}
-		bundles, err := s.activeBundles(ctx)
-		if err != nil {
-			return none, myerror.DatabaseError(err)
-		}
-		for _, b := range bundles {
-			if b.ID == id {
-				bundleID, tokens, price = &b.ID, b.TokenAmount, b.PriceRp
-			}
-		}
-		if bundleID == nil {
-			return none, myerror.RecordNotFound("paket token")
-		}
-	default:
-		if req.TokenAmount < TopupMinTokens || req.TokenAmount > TopupMaxTokens {
-			return none, myerror.New(fmt.Sprintf("jumlah token harus %d sampai %d", TopupMinTokens, TopupMaxTokens), myerror.Error_InvalidRequest)
-		}
-		tokens, price = req.TokenAmount, TokenPrice(req.TokenAmount)
+	bundleID, tokens, price, err := s.topupWhat(ctx, req.BundleID, req.TokenAmount)
+	if err != nil {
+		return none, err
+	}
+	promo, promoCode, err := promoForPayment(s.db.WithContext(ctx), userID, req.PromoCode, promoPurchase{TokenPrice: price})
+	if err != nil {
+		return none, err
 	}
 
-	amount := price + AdminFee
+	amount := price - promo.Amount + AdminFee
 	channel, mobileNumber, err := s.paymentChannel(req.PaymentMethod, req.PhoneNumber, amount)
 	if err != nil {
 		return none, err
@@ -127,11 +107,55 @@ func (s *checkoutService) InitiateTopup(ctx context.Context, userID uuid.UUID, r
 	expiresAt := paymentExpiry()
 	trx := entity.NewPaymentTransaction(
 		transactionID, userID, membershipID, entity.ChangeTypeTokenTopup, nil, "Token", nil, 0,
-		nil, nil, bundleID, tokens, price, price, 0, 0, AdminFee, amount,
-		nil, req.PaymentMethod, transactionID, user.Fullname, user.Email, topupItems(bundleID, tokens, price), &expiresAt,
+		nil, nil, bundleID, tokens, price, price, promo.Amount, 0, AdminFee, amount,
+		promoCode, req.PaymentMethod, transactionID, user.Fullname, user.Email, topupItems(bundleID, tokens, price), &expiresAt,
 	)
+	trx.TokenDiscountAmount = promo.Amount
 	_, res, err := s.startPayment(ctx, trx, channel, mobileNumber, fmt.Sprintf("REXTRA Token %d token", tokens))
 	return res, err
+}
+
+// topupWhat resolves a bundle or a custom amount to tokens and price.
+func (s *checkoutService) topupWhat(ctx context.Context, bundleID *string, tokenAmount int64) (*uuid.UUID, int64, int64, error) {
+	hasBundle := bundleID != nil && *bundleID != ""
+	switch {
+	case hasBundle && tokenAmount != 0:
+		return nil, 0, 0, myerror.New("pilih paket token atau isi jumlah token, bukan keduanya", myerror.Error_InvalidRequest)
+	case hasBundle:
+		b, err := s.activeBundle(ctx, *bundleID)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		return &b.ID, b.TokenAmount, b.PriceRp, nil
+	default:
+		if tokenAmount < TopupMinTokens || tokenAmount > TopupMaxTokens {
+			return nil, 0, 0, myerror.New(fmt.Sprintf("jumlah token harus %d sampai %d", TopupMinTokens, TopupMaxTokens), myerror.Error_InvalidRequest)
+		}
+		return nil, tokenAmount, TokenPrice(tokenAmount), nil
+	}
+}
+
+// CalculateTopup prices a token purchase with its promo before paying. A
+// code that does not apply is reported, not refused.
+func (s *checkoutService) CalculateTopup(ctx context.Context, userID uuid.UUID, req dto_request.TokenTopupCalculateRequest) (dto_response.TokenTopupCalculateResponse, error) {
+	_, tokens, price, err := s.topupWhat(ctx, req.BundleID, req.TokenAmount)
+	if err != nil {
+		return dto_response.TokenTopupCalculateResponse{}, err
+	}
+	res := dto_response.TokenTopupCalculateResponse{TokenAmount: tokens, TokenPrice: price, AdminFee: AdminFee}
+	if req.PromoCode != nil && strings.TrimSpace(*req.PromoCode) != "" {
+		q, msg, err := applyPromo(s.db.WithContext(ctx), userID, *req.PromoCode, promoPurchase{TokenPrice: price})
+		if err != nil {
+			return res, myerror.DatabaseError(err)
+		}
+		if msg != "" {
+			res.PromoErrMsg = msg
+		} else {
+			res.DiscountAmount, res.PromoApplied, res.PromoCode = q.Amount, true, q.Promo.Code
+		}
+	}
+	res.TotalAmount = price - res.DiscountAmount + AdminFee
+	return res, nil
 }
 
 func topupItems(bundleID *uuid.UUID, tokens, price int64) datatypes.JSON {
