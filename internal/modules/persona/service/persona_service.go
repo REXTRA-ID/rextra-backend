@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -115,12 +116,25 @@ func (s *personaService) Get(ctx context.Context, userID string) (*dto_response.
 		PersonaStartedAt:   persona.CreatedAt.String(),
 		Progress:           progress,
 		Missions:           userMissions,
+		MissionStatus:      missionStatus(persona),
 		CareerAspirations:  aspirationsOf(persona),
 	}, nil
 }
 
 func (s *personaService) UpdateMission(ctx context.Context, req dto_request.MissionPersonaCompleteRequest) (dto_response.MissionPersonaCompleteResponse, error) {
-	existingPersona, found, err := s.personaRepository.GetByUserID(ctx, nil, req.UserID)
+	// The app records missions without waiting for each other: lock the row
+	// so overlapping requests neither lose a flag nor undo an upgrade.
+	var res dto_response.MissionPersonaCompleteResponse
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		res, err = s.updateMission(ctx, tx, req)
+		return err
+	})
+	return res, err
+}
+
+func (s *personaService) updateMission(ctx context.Context, tx *gorm.DB, req dto_request.MissionPersonaCompleteRequest) (dto_response.MissionPersonaCompleteResponse, error) {
+	existingPersona, found, err := s.personaRepository.GetByUserID(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}), req.UserID)
 	if err != nil {
 		return dto_response.MissionPersonaCompleteResponse{}, err
 	}
@@ -151,6 +165,8 @@ func (s *personaService) UpdateMission(ctx context.Context, req dto_request.Miss
 		existingPersona.LinkedinOptimaze = true
 	case "internship_plan_reported":
 		existingPersona.IntershipPlanReported = true
+	case "profession_fit_checked":
+		existingPersona.ProfessionFitChecked = true
 	default:
 		isValidKey = false
 	}
@@ -162,7 +178,7 @@ func (s *personaService) UpdateMission(ctx context.Context, req dto_request.Miss
 	oldPersonaType := existingPersona.PersonaType
 	existingPersona.AttemptAutoUpgrade()
 
-	updatedPersona, err := s.personaRepository.Update(ctx, nil, existingPersona)
+	updatedPersona, err := s.personaRepository.Update(ctx, tx, existingPersona)
 	if err != nil {
 		return dto_response.MissionPersonaCompleteResponse{}, err
 	}
@@ -253,6 +269,24 @@ func determinePersonaType(req dto_request.CreatePersonaRequest) entity.PersonaTy
 	return entity.Builder
 }
 
+// missionStatus is every mission's state by key, including missions the
+// app shows that are not in staticMissions (profession_fit_checked).
+func missionStatus(p entity.Persona) map[string]bool {
+	return map[string]bool{
+		"education_saved":             p.EducationSaved,
+		"career_recommendation_tried": p.CareerRecommendationTired,
+		"career_dictionary_accessed":  p.CareerDictionaryAccessed,
+		"career_plan_created":         p.CareerPlanCreated,
+		"portfolio_recorded":          p.PorfolioRecorded,
+		"exploration_ai_used":         p.ExplorationAIUsed,
+		"cv_created":                  p.CVCreated,
+		"interview_simulated":         p.InterviewSimulated,
+		"linkedin_optimize":           p.LinkedinOptimaze,
+		"internship_plan_reported":    p.IntershipPlanReported,
+		"profession_fit_checked":      p.ProfessionFitChecked,
+	}
+}
+
 func getMissionsWithStatus(p entity.Persona) []dto_response.PersonaMission {
 	var limit int
 	switch p.PersonaType {
@@ -266,17 +300,7 @@ func getMissionsWithStatus(p entity.Persona) []dto_response.PersonaMission {
 		return []dto_response.PersonaMission{}
 	}
 
-	statusMap := map[string]bool{
-		"education_saved":             p.EducationSaved,
-		"career_recommendation_tried": p.CareerRecommendationTired,
-		"career_dictionary_accessed":  p.CareerDictionaryAccessed,
-		"career_plan_created":         p.CareerPlanCreated,
-		"portfolio_recorded":          p.PorfolioRecorded,
-		"exploration_ai_used":         p.ExplorationAIUsed,
-		"cv_created":                  p.CVCreated,
-		"interview_simulated":         p.InterviewSimulated,
-		"linkedin_optimize":           p.LinkedinOptimaze,
-	}
+	statusMap := missionStatus(p)
 
 	templateSlice := staticMissions[:limit]
 

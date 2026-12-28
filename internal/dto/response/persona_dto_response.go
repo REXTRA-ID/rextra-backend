@@ -20,7 +20,9 @@ type (
 		PersonaStartedAt   string           `json:"persona_started_at"`
 		Progress           PersonaProgress  `json:"progress"`
 		Missions           []PersonaMission `json:"missions"`
-		CareerAspirations  []string         `json:"career_aspirations"`
+		// Every mission's state by key, including ones not in Missions.
+		MissionStatus     map[string]bool `json:"mission_status"`
+		CareerAspirations []string        `json:"career_aspirations"`
 	}
 
 	MissionPersonaCompleteResponse struct {

@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	dto_request "rextra-backend/internal/dto/request"
+	dto_response "rextra-backend/internal/dto/response"
 	"rextra-backend/internal/entity"
 	"rextra-backend/internal/modules/persona/repository"
 	myerror "rextra-backend/internal/pkg/error"
@@ -109,6 +111,121 @@ func TestCreateRejectsInvalidAspirations(t *testing.T) {
 		}
 		if _, found, _ := repository.NewPersona(db).GetByUserID(context.Background(), nil, user); found {
 			t.Fatalf("%s: persona was saved", name)
+		}
+	}
+}
+
+func complete(t *testing.T, svc PersonaService, user, key string) *dto_response.PersonaTransition {
+	t.Helper()
+	res, err := svc.UpdateMission(context.Background(), dto_request.MissionPersonaCompleteRequest{UserID: user, MissionKey: key})
+	if err != nil {
+		t.Fatalf("complete %s: %v", key, err)
+	}
+	return res.Transition
+}
+
+// Uji Kecocokan Profesi is a mission in the app's Builder and Achiever lists;
+// the app reads every mission's status from mission_status.
+func TestFitCheckMissionIsRecordedAndReported(t *testing.T) {
+	db := testDB(t)
+	svc := NewPersona(repository.NewPersona(db), db)
+	user := newUser(t, db)
+	if _, err := svc.Create(context.Background(), request(user, nil)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.Get(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, ok := before.MissionStatus["profession_fit_checked"]; !ok || done {
+		t.Fatalf("before: mission_status = %v", before.MissionStatus)
+	}
+	if tr := complete(t, svc, user, "profession_fit_checked"); tr != nil {
+		t.Fatalf("fit check alone changed persona: %+v", tr)
+	}
+	after, err := svc.Get(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.MissionStatus["profession_fit_checked"] || after.PersonaType != string(entity.Builder) {
+		t.Fatalf("after: type %s, mission_status = %v", after.PersonaType, after.MissionStatus)
+	}
+}
+
+// A Pathfinder who finishes all four missions becomes a Builder, and the
+// response says so, so the app can announce it.
+func TestPathfinderBecomesBuilderAfterFourMissions(t *testing.T) {
+	db := testDB(t)
+	svc := NewPersona(repository.NewPersona(db), db)
+	user := newUser(t, db)
+	req := request(user, nil)
+	req.HasCareerGoal = yes(false)
+	if _, err := svc.Create(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{"education_saved", "career_recommendation_tried", "career_dictionary_accessed"}
+	for _, k := range keys {
+		if tr := complete(t, svc, user, k); tr != nil {
+			t.Fatalf("%s: upgraded too early: %+v", k, tr)
+		}
+	}
+	tr := complete(t, svc, user, "career_plan_created")
+	if tr == nil || tr.From != "pathfinder" || tr.To != "builder" || tr.Message == "" {
+		t.Fatalf("transition = %+v", tr)
+	}
+	// Completing an already completed mission again does not announce twice.
+	if tr := complete(t, svc, user, "career_plan_created"); tr != nil {
+		t.Fatalf("repeat: %+v", tr)
+	}
+}
+
+// The app records missions without waiting for each other (end of RIASEC,
+// then a fit check result). Overlapping requests must not lose a flag or
+// undo the upgrade.
+func TestConcurrentMissionsAreAllKept(t *testing.T) {
+	db := testDB(t)
+	svc := NewPersona(repository.NewPersona(db), db)
+	for round := 0; round < 5; round++ {
+		user := newUser(t, db)
+		req := request(user, nil)
+		req.HasCareerGoal = yes(false)
+		if _, err := svc.Create(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		keys := []string{"education_saved", "career_recommendation_tried", "career_dictionary_accessed", "career_plan_created", "profession_fit_checked"}
+		var wg sync.WaitGroup
+		transitions := make(chan *dto_response.PersonaTransition, len(keys))
+		for _, k := range keys {
+			wg.Add(1)
+			go func(k string) {
+				defer wg.Done()
+				res, err := svc.UpdateMission(context.Background(), dto_request.MissionPersonaCompleteRequest{UserID: user, MissionKey: k})
+				if err != nil {
+					t.Errorf("%s: %v", k, err)
+					return
+				}
+				transitions <- res.Transition
+			}(k)
+		}
+		wg.Wait()
+		close(transitions)
+		announced := 0
+		for tr := range transitions {
+			if tr != nil {
+				announced++
+			}
+		}
+		got, err := svc.Get(context.Background(), user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range keys {
+			if !got.MissionStatus[k] {
+				t.Errorf("round %d: %s lost: %v", round, k, got.MissionStatus)
+			}
+		}
+		if got.PersonaType != string(entity.Builder) || announced != 1 {
+			t.Fatalf("round %d: type %s, announced %d", round, got.PersonaType, announced)
 		}
 	}
 }

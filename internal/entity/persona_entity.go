@@ -29,6 +29,9 @@ type Persona struct {
 	InterviewSimulated        bool        `json:"interview_simulated" gorm:"default:false;not null"`
 	LinkedinOptimaze          bool        `json:"linkedin_optimaze" gorm:"default:false;not null"`
 	IntershipPlanReported     bool        `json:"intership_plan_reported" gorm:"default:false;not null"`
+	// Uji Kecocokan Profesi: a mission in the app's Builder and Achiever
+	// lists. It does not count toward the automatic persona upgrade.
+	ProfessionFitChecked bool `json:"profession_fit_checked" gorm:"default:false;not null"`
 	Timestamp
 }
 
