@@ -80,6 +80,16 @@ func TestTopupOptionsOfferSixBundlesAtTheTierPrice(t *testing.T) {
 			t.Errorf("bundles not in order: %+v", opts.Bundles)
 		}
 	}
+	labels := map[int64]string{50: "Popular", 250: "Best Value"}
+	for _, b := range opts.Bundles {
+		got := ""
+		if b.Label != nil {
+			got = *b.Label
+		}
+		if got != labels[b.TokenAmount] {
+			t.Errorf("%d tokens: label %q, want %q", b.TokenAmount, got, labels[b.TokenAmount])
+		}
+	}
 	if opts.MinTokens != 1 || opts.MaxTokens != 5000 || opts.AdminFee != 3500 {
 		t.Errorf("limits = %d..%d fee %d", opts.MinTokens, opts.MaxTokens, opts.AdminFee)
 	}

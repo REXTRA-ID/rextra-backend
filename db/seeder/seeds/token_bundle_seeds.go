@@ -21,9 +21,9 @@ func SeedTokenBundles(db *gorm.DB) error {
 	bundles := []entity.TokenBundlePackage{
 		{Name: "Starter Pack", TokenAmount: 10, PriceRp: 9500, DisplayOrder: 1},
 		{Name: "Basic Pack", TokenAmount: 25, PriceRp: 22500, DisplayOrder: 2},
-		{Name: "Standard Pack", TokenAmount: 50, PriceRp: 45000, DisplayOrder: 3},
+		{Name: "Standard Pack", TokenAmount: 50, PriceRp: 45000, Label: strPtr("Popular"), DisplayOrder: 3},
 		{Name: "Medium Pack", TokenAmount: 100, PriceRp: 90000, DisplayOrder: 4},
-		{Name: "Large Pack", TokenAmount: 250, PriceRp: 200000, DisplayOrder: 5},
+		{Name: "Large Pack", TokenAmount: 250, PriceRp: 200000, Label: strPtr("Best Value"), DisplayOrder: 5},
 		{Name: "Super Pack", TokenAmount: 500, PriceRp: 400000, DisplayOrder: 6},
 	}
 
