@@ -172,6 +172,8 @@ type fakeScorer struct {
 	scores   int
 	scoreErr error
 	last     AIScoreRequest
+
+	lastActivity AIActivityReviewRequest
 }
 
 func (f *fakeScorer) Score(_ context.Context, req AIScoreRequest) (AIScoreResponse, error) {
@@ -324,4 +326,15 @@ func TestKeywordsForPosition(t *testing.T) {
 	if k, err := svc.keywords(context.Background(), "Posisi Yang Tidak Ada"); err != nil || k.Profession != "" {
 		t.Fatalf("%+v %v", k, err)
 	}
+}
+
+func (f *fakeScorer) ReviewActivity(_ context.Context, req AIActivityReviewRequest) (AIScoreResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.scores++
+	f.lastActivity = req
+	if f.scoreErr != nil {
+		return AIScoreResponse{}, f.scoreErr
+	}
+	return AIScoreResponse{Findings: []AIFinding{{ID: "activities", Before: req.Activities, Issue: "Belum jelas.", Suggestion: "Menyusun laporan mingguan."}}}, nil
 }

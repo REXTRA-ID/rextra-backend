@@ -102,9 +102,20 @@ type AIScoreResponse struct {
 	Findings []AIFinding `json:"findings"`
 }
 
-// Scorer reviews the writing of a CV.
+// AIActivityReviewRequest carries no organization, location or proof link.
+type AIActivityReviewRequest struct {
+	Name       string `json:"name"`
+	Category   string `json:"category"`
+	Role       string `json:"role"`
+	Ongoing    bool   `json:"ongoing"`
+	Activities string `json:"activities"`
+	Outcomes   string `json:"outcomes"`
+}
+
+// Scorer reviews the writing of a CV or of one Portofolio activity.
 type Scorer interface {
 	Score(ctx context.Context, req AIScoreRequest) (AIScoreResponse, error)
+	ReviewActivity(ctx context.Context, req AIActivityReviewRequest) (AIScoreResponse, error)
 }
 
 // Drafter writes the AI part of a draft.
@@ -132,6 +143,12 @@ func (d *httpDrafter) Draft(ctx context.Context, req AIDraftRequest) (AIDraftRes
 func (d *httpDrafter) Score(ctx context.Context, req AIScoreRequest) (AIScoreResponse, error) {
 	var out AIScoreResponse
 	err := d.post(ctx, "score", req, &out)
+	return out, err
+}
+
+func (d *httpDrafter) ReviewActivity(ctx context.Context, req AIActivityReviewRequest) (AIScoreResponse, error) {
+	var out AIScoreResponse
+	err := d.post(ctx, "activity", req, &out)
 	return out, err
 }
 

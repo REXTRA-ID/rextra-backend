@@ -63,6 +63,7 @@ type Report struct {
 	Good        int         `json:"good"`
 	Assessed    int         `json:"assessed"`
 	ReviewsLeft int         `json:"reviews_left"`
+	ReviewLimit int         `json:"review_limit"`
 	ReviewedAt  *time.Time  `json:"reviewed_at"`
 }
 
@@ -163,12 +164,15 @@ func Check(doc *entity.CVDocument, layout Layout, k Keywords) Report {
 			known[key] = true
 		}
 	}
-	r := Report{ReviewsLeft: max(0, MaxReviews-doc.ReviewsUsed), Criteria: []Criterion{
+	return newReport(doc.Review, doc.ReviewsUsed, MaxReviews,
 		checkATS(c, layout), checkContact(c), checkSummary(c, findings, known),
-		checkExperience(c, findings, known), checkKeywords(c, k), checkSkillProof(c), checkEducationQuality(c),
-	}}
-	if doc.Review != nil {
-		at := doc.Review.At
+		checkExperience(c, findings, known), checkKeywords(c, k), checkSkillProof(c), checkEducationQuality(c))
+}
+
+func newReport(review *entity.CVReview, used, limit int, criteria ...Criterion) Report {
+	r := Report{ReviewsLeft: max(0, limit-used), ReviewLimit: limit, Criteria: criteria}
+	if review != nil {
+		at := review.At
 		r.ReviewedAt = &at
 	}
 	for i := range r.Criteria {
@@ -525,8 +529,7 @@ func scoreRequest(doc *entity.CVDocument) AIScoreRequest {
 	return req
 }
 
-// Review asks the AI to judge the writing. The review is reserved first, so
-// parallel requests cannot exceed the limit, and given back when the AI fails.
+// Review asks the AI to judge the writing; a failed one is not counted.
 func (s *Service) Review(ctx context.Context, userID, id uuid.UUID) (Report, error) {
 	doc, err := s.Get(ctx, userID, id)
 	if err != nil {
@@ -544,45 +547,63 @@ func (s *Service) Review(ctx context.Context, userID, id uuid.UUID) (Report, err
 		return Report{}, Failure{Status: http.StatusUnprocessableEntity, Code: "nothing_to_review", Message: "Isi ringkasan atau poin kegiatan dulu."}
 	}
 
-	// A paid-for answer is kept even if the app stops waiting.
-	db := s.db.WithContext(context.WithoutCancel(ctx)).Model(&entity.CVDocument{}).Where("id = ? AND user_id = ?", id, userID)
-	db = db.Session(&gorm.Session{})
-	res := db.Where("reviews_used < ?", MaxReviews).UpdateColumn("reviews_used", gorm.Expr("reviews_used + 1"))
-	if res.Error != nil {
-		return Report{}, dbFailure(res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return Report{}, Failure{Status: http.StatusConflict, Code: "review_limit",
-			Message: fmt.Sprintf("Penilaian AI untuk draf ini sudah dipakai %d kali. Cek otomatis tetap diperbarui setiap kali CV disimpan.", MaxReviews)}
-	}
-	giveBack := func() {
-		db.Where("reviews_used > 0").UpdateColumn("reviews_used", gorm.Expr("reviews_used - 1"))
-	}
-	answer, err := s.scorer.Score(context.WithoutCancel(ctx), req)
+	err = s.useReview(ctx, s.db.Model(&entity.CVDocument{}).Where("id = ? AND user_id = ?", id, userID), MaxReviews,
+		Failure{Status: http.StatusConflict, Code: "review_limit",
+			Message: fmt.Sprintf("Penilaian AI untuk draf ini sudah dipakai %d kali. Cek otomatis tetap diperbarui setiap kali CV disimpan.", MaxReviews)},
+		func(ctx context.Context) (*entity.CVReview, error) {
+			answer, err := s.scorer.Score(ctx, req)
+			if err != nil {
+				return nil, Failure{Status: http.StatusServiceUnavailable, Code: "cv_ai_unavailable",
+					Message: "CV belum bisa dinilai. Jatah penilaianmu tidak berkurang. Coba lagi sebentar."}
+			}
+			doc.Review = s.newReview(answer, textKeys(&doc.Content))
+			judged, err := s.report(ctx, doc)
+			if err != nil {
+				return nil, err
+			}
+			doc.Review.InternalScore = judged.internalScore()
+			return doc.Review, nil
+		})
 	if err != nil {
-		giveBack()
-		return Report{}, Failure{Status: http.StatusServiceUnavailable, Code: "cv_ai_unavailable",
-			Message: "CV belum bisa dinilai. Jatah penilaianmu tidak berkurang. Coba lagi sebentar."}
+		return Report{}, err
 	}
+	// Read again: the user may have edited the CV while the AI was working.
+	return s.Quality(context.WithoutCancel(ctx), userID, id)
+}
 
-	review := &entity.CVReview{At: s.now(), Findings: []entity.CVFinding{}, Known: textKeys(&doc.Content)}
+func (s *Service) newReview(answer AIScoreResponse, known []string) *entity.CVReview {
+	review := &entity.CVReview{At: s.now(), Findings: []entity.CVFinding{}, Known: known}
 	for _, f := range answer.Findings {
 		review.Findings = append(review.Findings, entity.CVFinding{ActivityID: f.ID, Before: f.Before, Issue: f.Issue, Suggestion: f.Suggestion})
 		if f.Suggestion != "" {
 			review.Known = append(review.Known, textKey(f.Suggestion))
 		}
 	}
-	doc.Review = review
-	judged, err := s.report(ctx, doc)
+	return review
+}
+
+// useReview spends one review of row (a query for a single row with the
+// columns review and reviews_used). It is reserved first, so parallel requests
+// cannot exceed the limit, and given back when no review comes out of ask.
+func (s *Service) useReview(ctx context.Context, row *gorm.DB, limit int, spent Failure, ask func(context.Context) (*entity.CVReview, error)) error {
+	// A paid-for answer is kept even if the app stops waiting.
+	ctx = context.WithoutCancel(ctx)
+	db := row.Session(&gorm.Session{Context: ctx})
+	res := db.Where("reviews_used < ?", limit).UpdateColumn("reviews_used", gorm.Expr("reviews_used + 1"))
+	if res.Error != nil {
+		return dbFailure(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return spent
+	}
+	review, err := ask(ctx)
+	if err == nil {
+		if e := db.UpdateColumn("review", review).Error; e != nil {
+			err = dbFailure(e)
+		}
+	}
 	if err != nil {
-		giveBack()
-		return Report{}, err
+		db.Where("reviews_used > 0").UpdateColumn("reviews_used", gorm.Expr("reviews_used - 1"))
 	}
-	review.InternalScore = judged.internalScore()
-	if err := db.UpdateColumn("review", review).Error; err != nil {
-		giveBack()
-		return Report{}, dbFailure(err)
-	}
-	// Read again: the user may have edited the CV while the AI was working.
-	return s.Quality(context.WithoutCancel(ctx), userID, id)
+	return err
 }

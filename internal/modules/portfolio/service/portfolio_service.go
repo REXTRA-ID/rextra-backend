@@ -317,7 +317,8 @@ func (s *portfolioService) UpdateActivity(ctx context.Context, userID, id string
 	if err := applyActivity(&act, req); err != nil {
 		return dto_response.PortfolioActivity{}, err
 	}
-	if err := s.db.WithContext(ctx).Save(&act).Error; err != nil {
+	// An AI review may be running: its result and count are not this form's to write.
+	if err := s.db.WithContext(ctx).Omit("Review", "ReviewsUsed").Save(&act).Error; err != nil {
 		return dto_response.PortfolioActivity{}, myerror.DatabaseError(err)
 	}
 	return activityResponse(act), nil

@@ -294,3 +294,39 @@ func TestPortfolioUpdateKeepsCVFieldsTheClientDidNotSend(t *testing.T) {
 		t.Fatalf("clearing = %+v, %v", got, err)
 	}
 }
+
+// A review that finishes between reading and saving the form must survive.
+func TestPortfolioUpdateDoesNotTouchTheAIReview(t *testing.T) {
+	db := testDB(t)
+	svc := NewPortfolio(db)
+	ctx := context.Background()
+	user := newUser(t, db)
+	sem, err := svc.CreateSemester(ctx, user, dto_request.PortfolioSemesterRequest{Semester: 3, Status: "ongoing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	act, err := svc.CreateActivity(ctx, user, sem.ID, activity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := testDB(t)
+	raced := false
+	if err := db.Callback().Update().Before("gorm:update").Register("race", func(*gorm.DB) {
+		if !raced {
+			raced = true
+			other.Exec(`UPDATE portfolio_activities SET reviews_used = 2, review = '{"known":["x"]}' WHERE id = ?`, act.ID)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateActivity(ctx, user, act.ID, activity()); err != nil {
+		t.Fatal(err)
+	}
+	var got entity.PortfolioActivity
+	if err := other.First(&got, "id = ?", act.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !raced || got.ReviewsUsed != 2 || got.Review == nil {
+		t.Fatalf("raced %v, used %d, review %v", raced, got.ReviewsUsed, got.Review)
+	}
+}
