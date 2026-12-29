@@ -19,6 +19,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// minPortfolioActivities is how many Portofolio activities a user needs
+// before the portfolio mission counts as done (Builder -> Achiever).
+const minPortfolioActivities = 5
+
 const (
 	missionLimitPathfinder = 4
 	missionLimitBuilder    = 7
@@ -30,7 +34,7 @@ var staticMissions = []dto_response.PersonaMission{
 	{Key: "career_recommendation_tried", Name: "Coba Kenali Diri", Description: "Gunakan fitur Kenali Diri untuk rekomendasi karier", Order: 2},
 	{Key: "career_dictionary_accessed", Name: "Buka Kamus Karier", Description: "Jelajahi dunia kerja digital melalui Kamus Karier", Order: 3},
 	{Key: "career_plan_created", Name: "Buat Rencana Karier", Description: "Mulai membuat rencana karier yang jelas dan spesifik", Order: 4},
-	{Key: "portfolio_recorded", Name: "Selesaikan Portofolio", Description: "Catat & rencanakan aktivitas portofolio setiap semester", Order: 5},
+	{Key: "portfolio_recorded", Name: "Selesaikan Portofolio", Description: "Catat minimal 5 kegiatan di Portofolio", Order: 5},
 	{Key: "exploration_ai_used", Name: "Rekomendasi portofolio", Description: "Gunakan rekomendasi pengisian portofolio karier", Order: 6},
 	{Key: "cv_created", Name: "Buat CV", Description: "Buat CV profesional dan relevan dengan mudahnya", Order: 7},
 	{Key: "interview_simulated", Name: "Simulasi interview", Description: "Penuhi kebutuhan seleksi kerja dengan mentoring", Order: 8},
@@ -154,6 +158,17 @@ func (s *personaService) updateMission(ctx context.Context, tx *gorm.DB, req dto
 	case "career_plan_created":
 		existingPersona.CareerPlanCreated = true
 	case "portfolio_recorded":
+		if !existingPersona.PorfolioRecorded {
+			var n int64
+			if err := tx.WithContext(ctx).Model(&entity.PortfolioActivity{}).
+				Where("user_id = ?", existingPersona.UserID).Count(&n).Error; err != nil {
+				return dto_response.MissionPersonaCompleteResponse{}, myerror.DatabaseError(err)
+			}
+			if n < minPortfolioActivities {
+				return dto_response.MissionPersonaCompleteResponse{}, myerror.InvalidRequest(
+					fmt.Errorf("Catat minimal %d kegiatan di Portofolio untuk menyelesaikan misi ini (baru %d)", minPortfolioActivities, n))
+			}
+		}
 		existingPersona.PorfolioRecorded = true
 	case "exploration_ai_used":
 		existingPersona.ExplorationAIUsed = true

@@ -42,23 +42,21 @@ func (p Persona) IsPathfinderComplete() bool {
 		p.CareerPlanCreated
 }
 
+// IsBuilderComplete: the portfolio mission is done, which the service only
+// allows once the user has at least 5 Portofolio activities. The AI
+// recommendation and CV missions do not block the step to Achiever.
 func (p Persona) IsBuilderComplete() bool {
-	return p.IsPathfinderComplete() &&
-		p.PorfolioRecorded &&
-		p.ExplorationAIUsed &&
-		p.CVCreated
+	return p.PorfolioRecorded
 }
 
+// AttemptAutoUpgrade moves up as far as the finished missions allow, so a
+// Pathfinder who already has the portfolio done does not stop at Builder.
 func (p *Persona) AttemptAutoUpgrade() {
-	switch p.PersonaType {
-	case Pathfinder:
-		if p.IsPathfinderComplete() {
-			p.PersonaType = Builder
-		}
-	case Builder:
-		if p.IsBuilderComplete() && p.IsPathfinderComplete() {
-			p.PersonaType = Achiever
-		}
+	if p.PersonaType == Pathfinder && p.IsPathfinderComplete() {
+		p.PersonaType = Builder
+	}
+	if p.PersonaType == Builder && p.IsBuilderComplete() {
+		p.PersonaType = Achiever
 	}
 }
 

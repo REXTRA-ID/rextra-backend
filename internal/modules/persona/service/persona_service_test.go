@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	dto_request "rextra-backend/internal/dto/request"
 	dto_response "rextra-backend/internal/dto/response"
@@ -34,7 +35,7 @@ func testDB(t *testing.T) *gorm.DB {
 	if err := db.Exec(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&entity.User{}, &entity.Persona{}); err != nil {
+	if err := db.AutoMigrate(&entity.User{}, &entity.Persona{}, &entity.PortfolioSemester{}, &entity.PortfolioActivity{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -227,5 +228,91 @@ func TestConcurrentMissionsAreAllKept(t *testing.T) {
 		if got.PersonaType != string(entity.Builder) || announced != 1 {
 			t.Fatalf("round %d: type %s, announced %d", round, got.PersonaType, announced)
 		}
+	}
+}
+
+// addPortfolioActivities records n activities in the user's semester 1.
+func addPortfolioActivities(t *testing.T, db *gorm.DB, user string, n int) {
+	t.Helper()
+	uid := uuid.MustParse(user)
+	sem := entity.PortfolioSemester{UserID: uid, Semester: 1, Status: "active"}
+	if err := db.Where(entity.PortfolioSemester{UserID: uid, Semester: 1}).FirstOrCreate(&sem).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < n; i++ {
+		a := entity.PortfolioActivity{SemesterID: sem.ID, UserID: uid, Name: "Kegiatan", Category: "Proyek", StartDate: time.Now(), Role: "Anggota"}
+		if err := db.Create(&a).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The server counts the activities itself: with four the mission is refused
+// and the persona stays Builder.
+func TestPortfolioMissionNeedsFiveActivities(t *testing.T) {
+	db := testDB(t)
+	svc := NewPersona(repository.NewPersona(db), db)
+	user := newUser(t, db)
+	if _, err := svc.Create(context.Background(), request(user, nil)); err != nil {
+		t.Fatal(err)
+	}
+	addPortfolioActivities(t, db, user, 4)
+	_, err := svc.UpdateMission(context.Background(), dto_request.MissionPersonaCompleteRequest{UserID: user, MissionKey: "portfolio_recorded"})
+	var e myerror.Error
+	if !errors.As(err, &e) || e.StatusCode != http.StatusBadRequest || !strings.Contains(e.Detail, "5 kegiatan") {
+		t.Fatalf("err = %#v", err)
+	}
+	got, err := svc.Get(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MissionStatus["portfolio_recorded"] || got.PersonaType != string(entity.Builder) {
+		t.Fatalf("type %s, mission_status = %v", got.PersonaType, got.MissionStatus)
+	}
+}
+
+// Five Portofolio activities are enough for a Builder to become Achiever,
+// without the AI recommendation or CV missions, and the app is told.
+func TestBuilderBecomesAchieverWithFivePortfolioActivities(t *testing.T) {
+	db := testDB(t)
+	svc := NewPersona(repository.NewPersona(db), db)
+	user := newUser(t, db)
+	if _, err := svc.Create(context.Background(), request(user, nil)); err != nil {
+		t.Fatal(err)
+	}
+	addPortfolioActivities(t, db, user, 5)
+	tr := complete(t, svc, user, "portfolio_recorded")
+	if tr == nil || tr.From != "builder" || tr.To != "achiever" || tr.Message == "" {
+		t.Fatalf("transition = %+v", tr)
+	}
+	got, err := svc.Get(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.MissionStatus["portfolio_recorded"] || got.PersonaType != string(entity.Achiever) {
+		t.Fatalf("type %s, mission_status = %v", got.PersonaType, got.MissionStatus)
+	}
+}
+
+// A Pathfinder who already has five activities and finishes the last
+// Pathfinder mission is not left stuck as Builder with the portfolio done.
+func TestPathfinderWithFivePortfolioActivitiesReachesAchiever(t *testing.T) {
+	db := testDB(t)
+	svc := NewPersona(repository.NewPersona(db), db)
+	user := newUser(t, db)
+	req := request(user, nil)
+	req.HasCareerGoal = yes(false)
+	if _, err := svc.Create(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	addPortfolioActivities(t, db, user, 5)
+	for _, k := range []string{"portfolio_recorded", "education_saved", "career_recommendation_tried", "career_dictionary_accessed"} {
+		if tr := complete(t, svc, user, k); tr != nil {
+			t.Fatalf("%s: upgraded too early: %+v", k, tr)
+		}
+	}
+	tr := complete(t, svc, user, "career_plan_created")
+	if tr == nil || tr.From != "pathfinder" || tr.To != "achiever" || tr.Message == "" {
+		t.Fatalf("transition = %+v", tr)
 	}
 }
