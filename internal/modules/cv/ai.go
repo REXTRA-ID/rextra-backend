@@ -1,6 +1,8 @@
 package cv
 
 import (
+	"rextra-backend/internal/entity"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -15,9 +17,21 @@ import (
 // after 100 s and the app waits 150 s.
 const AITimeout = 120 * time.Second
 
+// AIEducation says whether the user still studies, so the AI does not call
+// a student a graduate. Graduation is the expected or actual month.
 type AIEducation struct {
-	Level   string `json:"level"`
-	Program string `json:"program"`
+	Level      string `json:"level"`
+	Program    string `json:"program"`
+	Ongoing    bool   `json:"ongoing"`
+	Graduation string `json:"graduation"`
+}
+
+func aiEducation(list []entity.CVEducation) []AIEducation {
+	out := make([]AIEducation, 0, len(list))
+	for _, e := range list {
+		out = append(out, AIEducation{Level: e.Level, Program: e.Program, Ongoing: e.Ongoing, Graduation: e.End})
+	}
+	return out
 }
 
 type AIActivity struct {

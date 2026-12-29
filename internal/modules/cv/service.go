@@ -279,10 +279,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		return nil, false, insufficient(wallet.Balance)
 	}
 
-	aiReq := AIDraftRequest{Language: req.Language, TargetPosition: req.TargetPosition}
-	for _, e := range req.Education {
-		aiReq.Education = append(aiReq.Education, AIEducation{Level: e.Level, Program: e.Program})
-	}
+	aiReq := AIDraftRequest{Language: req.Language, TargetPosition: req.TargetPosition, Education: aiEducation(req.Education)}
 	for _, a := range activities {
 		aiReq.Activities = append(aiReq.Activities, AIActivity{
 			ID: a.ID.String(), Category: a.Category, Name: a.Name, Role: a.Role, Organization: a.Organization,
