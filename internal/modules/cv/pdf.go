@@ -115,6 +115,18 @@ const (
 // what was trimmed. photo is the owner's JPEG for the Profesional variant;
 // without it a placeholder keeps the same layout. Unknown variants draw ATS.
 func Render(doc *entity.CVDocument, variant string, photo []byte) ([]byte, Layout, error) {
+	return render(doc, variant, photo, true)
+}
+
+// Measure is Render without writing the PDF: only the layout.
+func Measure(doc *entity.CVDocument, variant string) (Layout, error) {
+	_, layout, err := render(doc, variant, nil, false)
+	return layout, err
+}
+
+// render lays the CV out, trimming until it fits. Attempts only count pages;
+// the PDF (with its embedded font subset) is written once at the end.
+func render(doc *entity.CVDocument, variant string, photo []byte, write bool) ([]byte, Layout, error) {
 	st := atsStyle()
 	if variant == VariantProfessional {
 		st = professionalStyle(photo)
@@ -141,18 +153,56 @@ func Render(doc *entity.CVDocument, variant string, photo []byte) ([]byte, Layou
 
 	bulletCap := maxBullets
 	drop := map[string]bool{}
-	try := func() ([]byte, int, error) {
+	attempt := func(write bool) ([]byte, int, error) {
 		var keep []entity.CVItem
 		for _, it := range items {
 			if !drop[it.ActivityID] {
 				keep = append(keep, it)
 			}
 		}
-		return draw(doc, keep, bulletCap, st)
+		return draw(doc, keep, bulletCap, st, write)
 	}
-	out, pages, err := try()
+	try := func() ([]byte, int, error) { return attempt(false) }
+	_, pages, err := try()
 	if err != nil {
 		return nil, layout, err
+	}
+	// dropOldest drops the fewest of cands (oldest first) that makes the CV
+	// fit. Dropping more never adds pages, so a binary search finds the same
+	// count as dropping one by one, in far fewer layouts.
+	dropOldest := func(cands []entity.CVItem, reason string) error {
+		set := func(k int) {
+			for i, it := range cands {
+				drop[it.ActivityID] = i < k
+			}
+		}
+		set(len(cands))
+		_, fitPages, err := try()
+		if err != nil {
+			return err
+		}
+		lo, hi := 0, len(cands) // dropping lo does not fit
+		if fitPages <= layout.PagesAllowed {
+			for hi-lo > 1 {
+				mid := (lo + hi) / 2
+				set(mid)
+				_, p, err := try()
+				if err != nil {
+					return err
+				}
+				if p <= layout.PagesAllowed {
+					hi, fitPages = mid, p
+				} else {
+					lo = mid
+				}
+			}
+		}
+		set(hi)
+		pages = fitPages
+		for _, it := range cands[:hi] {
+			layout.Trimmed = append(layout.Trimmed, Trimmed{ActivityID: it.ActivityID, Title: it.Title, Reason: reason})
+		}
+		return nil
 	}
 	for _, step := range []string{"not_relevant", "bullets", "oldest_relevant"} {
 		if pages <= layout.PagesAllowed {
@@ -160,26 +210,32 @@ func Render(doc *entity.CVDocument, variant string, photo []byte) ([]byte, Layou
 		}
 		if step == "bullets" {
 			bulletCap, layout.BulletsCut = 2, true
-			if out, pages, err = try(); err != nil {
+			if _, pages, err = try(); err != nil {
 				return nil, layout, err
 			}
 			continue
 		}
+		var cands []entity.CVItem
 		for _, it := range byAge {
-			if pages <= layout.PagesAllowed {
-				break
+			if !drop[it.ActivityID] && (step == "not_relevant") != it.Relevant {
+				cands = append(cands, it)
 			}
-			if drop[it.ActivityID] || (step == "not_relevant") == it.Relevant {
-				continue
-			}
-			drop[it.ActivityID] = true
-			layout.Trimmed = append(layout.Trimmed, Trimmed{ActivityID: it.ActivityID, Title: it.Title, Reason: step})
-			if out, pages, err = try(); err != nil {
-				return nil, layout, err
-			}
+		}
+		if len(cands) == 0 {
+			continue
+		}
+		if err := dropOldest(cands, step); err != nil {
+			return nil, layout, err
 		}
 	}
 	layout.Pages = pages
+	if !write {
+		return nil, layout, nil
+	}
+	out, _, err := attempt(true)
+	if err != nil {
+		return nil, layout, err
+	}
 	return out, layout, nil
 }
 
@@ -240,7 +296,7 @@ func atsHeader(pdf *gofpdf.Fpdf, doc *entity.CVDocument, _ labels, text func(str
 	}
 }
 
-func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int, st style) ([]byte, int, error) {
+func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int, st style, write bool) ([]byte, int, error) {
 	c := doc.Content
 	l, ok := labelsByLang[doc.Language]
 	if !ok {
@@ -422,6 +478,9 @@ func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int, st style
 		para(strings.Join(langs, ", "))
 	}
 
+	if !write {
+		return nil, pdf.PageCount(), pdf.Error()
+	}
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
 		return nil, 0, err

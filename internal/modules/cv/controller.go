@@ -75,7 +75,7 @@ func withLayout(ctx *gin.Context, status int, doc *entity.CVDocument) {
 	layouts := map[string]Layout{}
 	for _, v := range []string{VariantATS, VariantProfessional} {
 		// The photo does not change the size of the header, so no photo is needed to measure.
-		_, layout, err := Render(doc, v, nil)
+		layout, err := Measure(doc, v)
 		if err != nil {
 			fail(ctx, Failure{Status: http.StatusInternalServerError, Code: "pdf_failed", Message: "PDF belum bisa dibuat. Coba lagi."})
 			return

@@ -149,3 +149,32 @@ func entityLink(p string) entity.CVLink {
 }
 
 func b64(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+
+// Trimming drops the fewest activities: putting the last one back no longer fits.
+func TestTrimmingDropsTheFewest(t *testing.T) {
+	for _, variant := range []string{VariantATS, VariantProfessional} {
+		for _, doc := range []*entity.CVDocument{sampleDoc(40, 1, 6, "Proyek"), sampleDoc(14, 6, 4, "Magang")} {
+			layout, err := Measure(doc, variant)
+			if err != nil || layout.Pages > layout.PagesAllowed || len(layout.Trimmed) == 0 {
+				t.Fatalf("%s: %v %+v", variant, err, layout)
+			}
+			last := layout.Trimmed[len(layout.Trimmed)-1].ActivityID
+			for i := range doc.Content.Items {
+				it := &doc.Content.Items[i]
+				it.Included = it.ActivityID == last || !trimmedHas(layout, it.ActivityID)
+			}
+			if again, _ := Measure(doc, variant); len(again.Trimmed) == 0 {
+				t.Fatalf("%s: %d trimmed, but one fewer also fits", variant, len(layout.Trimmed))
+			}
+		}
+	}
+}
+
+func trimmedHas(l Layout, id string) bool {
+	for _, t := range l.Trimmed {
+		if t.ActivityID == id {
+			return true
+		}
+	}
+	return false
+}
