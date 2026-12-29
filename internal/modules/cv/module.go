@@ -1,0 +1,34 @@
+package cv
+
+import (
+	"os"
+
+	"rextra-backend/internal/middleware"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// InitModule needs AI_BACKEND_URL and CV_INTERNAL_KEY (same value as in
+// REXTRA-AI) to create drafts; without them creating answers 503 and the
+// other routes still work.
+func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware) {
+	var ai Drafter
+	if base, key := os.Getenv("AI_BACKEND_URL"), os.Getenv("CV_INTERNAL_KEY"); base != "" && key != "" {
+		ai = NewHTTPDrafter(base, key)
+	}
+	Register(server, NewController(NewService(db, ai)), mw.Authenticate(), mw.OnlyAllow("USER"))
+}
+
+// Register mounts the routes. The download route is public: its signed token
+// is the credential.
+func Register(app *gin.Engine, c *Controller, auth ...gin.HandlerFunc) {
+	app.GET("/api/v1/cv-documents/pdf", c.Download)
+	r := app.Group("/api/v1/cv-documents", auth...)
+	r.GET("", c.List)
+	r.POST("", c.Create)
+	r.GET("/:id", c.Get)
+	r.PUT("/:id", c.Update)
+	r.DELETE("/:id", c.Delete)
+	r.POST("/:id/pdf-link", c.PDFLink)
+}

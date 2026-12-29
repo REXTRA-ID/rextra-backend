@@ -1,0 +1,188 @@
+package cv
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+
+	"rextra-backend/internal/entity"
+	"rextra-backend/internal/utils"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+const maxBody = 1 << 20
+
+type Controller struct{ svc *Service }
+
+func NewController(svc *Service) *Controller { return &Controller{svc: svc} }
+
+// DocumentResponse is a draft plus how its PDF fits the page limit.
+type DocumentResponse struct {
+	*entity.CVDocument
+	Layout Layout `json:"layout"`
+}
+
+func fail(ctx *gin.Context, err error) {
+	var f Failure
+	if !errors.As(err, &f) {
+		f = dbFailure(err)
+	}
+	ctx.JSON(f.Status, gin.H{"success": false, "message": f.Message, "error": f.Code, "error_code": fmt.Sprintf("E%d", f.Status), "data": f.Data})
+}
+
+func ok(ctx *gin.Context, status int, data any) {
+	ctx.JSON(status, gin.H{"success": true, "message": "ok", "data": data})
+}
+
+func user(ctx *gin.Context) (uuid.UUID, bool) {
+	raw, err := utils.GetUserIdFromCtx(ctx)
+	id, perr := uuid.Parse(raw)
+	if err != nil || perr != nil {
+		fail(ctx, Failure{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "Silakan login ulang."})
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func docID(ctx *gin.Context) (uuid.UUID, bool) {
+	id, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
+		fail(ctx, notFound())
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func bind(ctx *gin.Context, v any) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, maxBody))
+	if err == nil {
+		err = json.Unmarshal(body, v)
+	}
+	if err != nil {
+		fail(ctx, invalid("format permintaan"))
+		return false
+	}
+	return true
+}
+
+func withLayout(ctx *gin.Context, status int, doc *entity.CVDocument) {
+	_, layout, err := Render(doc)
+	if err != nil {
+		fail(ctx, Failure{Status: http.StatusInternalServerError, Code: "pdf_failed", Message: "PDF belum bisa dibuat. Coba lagi."})
+		return
+	}
+	ok(ctx, status, DocumentResponse{CVDocument: doc, Layout: layout})
+}
+
+func (c *Controller) Create(ctx *gin.Context) {
+	uid, good := user(ctx)
+	var req CreateRequest
+	if !good || !bind(ctx, &req) {
+		return
+	}
+	doc, created, err := c.svc.Create(ctx.Request.Context(), uid, req)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	withLayout(ctx, status, doc)
+}
+
+func (c *Controller) List(ctx *gin.Context) {
+	if uid, good := user(ctx); good {
+		list, err := c.svc.List(ctx.Request.Context(), uid)
+		if err != nil {
+			fail(ctx, err)
+			return
+		}
+		ok(ctx, http.StatusOK, list)
+	}
+}
+
+func (c *Controller) Get(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	id, good := docID(ctx)
+	if !good {
+		return
+	}
+	doc, err := c.svc.Get(ctx.Request.Context(), uid, id)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	withLayout(ctx, http.StatusOK, doc)
+}
+
+func (c *Controller) Update(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	id, good := docID(ctx)
+	var req UpdateRequest
+	if !good || !bind(ctx, &req) {
+		return
+	}
+	doc, err := c.svc.Update(ctx.Request.Context(), uid, id, req)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	withLayout(ctx, http.StatusOK, doc)
+}
+
+func (c *Controller) Delete(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	id, good := docID(ctx)
+	if !good {
+		return
+	}
+	if err := c.svc.Delete(ctx.Request.Context(), uid, id); err != nil {
+		fail(ctx, err)
+		return
+	}
+	ok(ctx, http.StatusOK, nil)
+}
+
+func (c *Controller) PDFLink(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	id, good := docID(ctx)
+	if !good {
+		return
+	}
+	link, err := c.svc.PDFLink(ctx.Request.Context(), uid, id)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	ok(ctx, http.StatusOK, link)
+}
+
+// Download serves the PDF of a signed link; it needs no login.
+func (c *Controller) Download(ctx *gin.Context) {
+	out, name, err := c.svc.PDFByToken(ctx.Request.Context(), ctx.Query("token"))
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	ctx.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Data(http.StatusOK, "application/pdf", out)
+}

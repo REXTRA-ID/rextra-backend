@@ -1,0 +1,125 @@
+package entity
+
+import (
+	"database/sql/driver"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// CVDocument is one CV draft. A new AI draft is always a new row, so a paid
+// regeneration never overwrites the user's edits.
+type CVDocument struct {
+	ID     uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	UserID uuid.UUID `json:"user_id" gorm:"type:uuid;not null;uniqueIndex:idx_cv_user_request;index"`
+	// RequestID is chosen by the app per "Buat draf" tap: a retry with the
+	// same id returns the same draft and is charged once.
+	RequestID      string    `json:"-" gorm:"size:64;not null;uniqueIndex:idx_cv_user_request"`
+	Title          string    `json:"title" gorm:"size:150;not null"`
+	Language       string    `json:"language" gorm:"size:2;not null"`
+	TargetPosition string    `json:"target_position" gorm:"size:150;not null"`
+	Content        CVContent `json:"content" gorm:"type:jsonb;not null"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+
+	User User `json:"-" gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
+}
+
+func (CVDocument) TableName() string { return "cv_documents" }
+
+type CVContact struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Phone string `json:"phone"`
+	City  string `json:"city"`
+}
+
+type CVLink struct {
+	Platform string `json:"platform"`
+	Label    string `json:"label"`
+	URL      string `json:"url"`
+}
+
+type CVSummary struct {
+	Suggestion string `json:"suggestion"`
+	Text       string `json:"text"`
+}
+
+type CVEducation struct {
+	Level       string `json:"level"`
+	Institution string `json:"institution"`
+	Program     string `json:"program"`
+	Start       string `json:"start"`
+	End         string `json:"end"`
+	Ongoing     bool   `json:"ongoing"`
+	GPA         string `json:"gpa"`
+}
+
+// CVItem is one Portofolio activity as it appears in the CV.
+type CVItem struct {
+	ActivityID   string   `json:"activity_id"`
+	Category     string   `json:"category"`
+	Section      string   `json:"section"`
+	Title        string   `json:"title"`
+	Name         string   `json:"name"`
+	Organization string   `json:"organization"`
+	Location     string   `json:"location"`
+	Start        string   `json:"start"`
+	End          string   `json:"end"`
+	ProofLink    string   `json:"proof_link"`
+	Original     string   `json:"original"`
+	Suggestion   []string `json:"suggestion"`
+	Bullets      []string `json:"bullets"`
+	Relevant     bool     `json:"relevant"`
+	Included     bool     `json:"included"`
+}
+
+type CVSkills struct {
+	Hard  []string `json:"hard"`
+	Tools []string `json:"tools"`
+	Soft  []string `json:"soft"`
+}
+
+type CVSpokenLanguage struct {
+	Name  string `json:"name"`
+	Level string `json:"level"`
+}
+
+type CVQuestion struct {
+	ActivityID string `json:"activity_id"`
+	Question   string `json:"question"`
+}
+
+type CVContent struct {
+	Contact   CVContact          `json:"contact"`
+	Links     []CVLink           `json:"links"`
+	Summary   CVSummary          `json:"summary"`
+	Education []CVEducation      `json:"education"`
+	Items     []CVItem           `json:"items"`
+	Skills    CVSkills           `json:"skills"`
+	Languages []CVSpokenLanguage `json:"languages"`
+	Questions []CVQuestion       `json:"questions"`
+}
+
+// Scan reads jsonb, which arrives as text under the simple protocol.
+func (c *CVContent) Scan(value any) error {
+	switch v := value.(type) {
+	case string:
+		return json.Unmarshal([]byte(v), c)
+	case []byte:
+		return json.Unmarshal(v, c)
+	default:
+		return errors.New("cv content: unsupported type")
+	}
+}
+
+// Value returns a string: []byte would be sent as bytea under the simple protocol.
+func (c CVContent) Value() (driver.Value, error) {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}
