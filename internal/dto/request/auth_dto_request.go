@@ -9,6 +9,18 @@ type (
 		// Optional so older clients (web) can still register.
 		Institution string `json:"institution"`
 		Semester    *int   `json:"semester"`
+		StudyStatus string `json:"study_status"` // siswa | mahasiswa
+	}
+
+	// UpdateStudyRequest replaces the whole study profile: semester belongs to
+	// mahasiswa; school_type (sma | smk), grade and major belong to siswa.
+	UpdateStudyRequest struct {
+		StudyStatus string `json:"study_status"`
+		SchoolType  string `json:"school_type"`
+		Institution string `json:"institution"`
+		Semester    *int   `json:"semester"`
+		Grade       *int   `json:"grade"`
+		Major       string `json:"major"`
 	}
 
 	LoginRequest struct {

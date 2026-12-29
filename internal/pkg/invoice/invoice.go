@@ -207,7 +207,7 @@ func Render(inv Invoice) ([]byte, error) {
 		sum("Kredit sisa paket", Rupiah(-inv.Credit), false, green)
 	}
 	if inv.AdminFee > 0 {
-		sum("Biaya admin", Rupiah(inv.AdminFee), false, ink)
+		sum("Biaya layanan", Rupiah(inv.AdminFee), false, ink)
 	}
 	pdf.Line(labelX, pdf.GetY()+1, width-right, pdf.GetY()+1)
 	pdf.Ln(3)

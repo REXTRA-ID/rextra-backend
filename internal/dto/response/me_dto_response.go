@@ -13,5 +13,12 @@ type (
 		Role        string `json:"role"`
 		Institution string `json:"institution"`
 		Semester    *int   `json:"semester"`
+
+		StudyStatus string `json:"study_status"`
+		SchoolType  string `json:"school_type"`
+		Grade       *int   `json:"grade"`
+		Major       string `json:"major"`
+		// False while the app still has to ask for study data.
+		StudyComplete bool `json:"study_complete"`
 	}
 )

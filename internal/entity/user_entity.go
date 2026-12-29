@@ -12,6 +12,15 @@ const (
 	RoleClub  Role = "CLUB"
 )
 
+// What the user is studying as. Empty on accounts that were never asked.
+const (
+	StudyStatusStudent    = "siswa"
+	StudyStatusUniversity = "mahasiswa"
+
+	SchoolTypeSMA = "sma"
+	SchoolTypeSMK = "smk"
+)
+
 type User struct {
 	ID              uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	ProfileImageUrl string    `json:"profile_image_url"`
@@ -23,8 +32,26 @@ type User struct {
 	Role            Role      `json:"role" gorm:"default:USER;not null"`
 	Institution     string    `json:"institution" gorm:"default:'';not null"`
 	Semester        *int      `json:"semester"`
+	StudyStatus     string    `json:"study_status" gorm:"size:20;default:'';not null"`
+	SchoolType      string    `json:"school_type" gorm:"size:10;default:'';not null"`
+	Grade           *int      `json:"grade"`
+	Major           string    `json:"major" gorm:"size:100;default:'';not null"`
 
 	Membership *Memberships `json:"membership,omitempty" gorm:"foreignKey:UserID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
+}
+
+// StudyComplete says whether the study data the app asks for is all there.
+func (u *User) StudyComplete() bool {
+	if u.Institution == "" {
+		return false
+	}
+	switch u.StudyStatus {
+	case StudyStatusUniversity:
+		return u.Semester != nil
+	case StudyStatusStudent:
+		return u.SchoolType != "" && u.Grade != nil && u.Major != ""
+	}
+	return false
 }
 
 func (u *User) TableName() string {

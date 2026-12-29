@@ -19,6 +19,7 @@ type (
 		ForgetPassword(ctx *gin.Context)
 		ChangePassword(ctx *gin.Context)
 		Me(ctx *gin.Context)
+		UpdateStudy(ctx *gin.Context)
 		LoginWithGoogle(ctx *gin.Context)
 		Logout(ctx *gin.Context)
 	}
@@ -138,6 +139,27 @@ func (c *authController) Me(ctx *gin.Context) {
 	}
 
 	response.NewSuccess("success get me", res).Send(ctx)
+}
+
+func (c *authController) UpdateStudy(ctx *gin.Context) {
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get user id", err).Send(ctx)
+		return
+	}
+	var req dto_request.UpdateStudyRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.NewFailed("failed get data from body", myerror.InvalidRequest(err)).Send(ctx)
+		return
+	}
+
+	res, err := c.authService.UpdateStudy(ctx.Request.Context(), userId, req)
+	if err != nil {
+		response.NewFailed("failed update study profile", err).Send(ctx)
+		return
+	}
+
+	response.NewSuccess("success update study profile", res).Send(ctx)
 }
 
 func (c *authController) LoginWithGoogle(ctx *gin.Context) {

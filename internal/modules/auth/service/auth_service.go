@@ -45,6 +45,7 @@ type (
 		ForgetPassword(ctx context.Context, req dto_request.ForgetPasswordRequest) error
 		ChangePassword(ctx context.Context, req dto_request.ChangePasswordRequest) error
 		GetMe(ctx context.Context, userId string) (dto_response.GetMe, error)
+		UpdateStudy(ctx context.Context, userId string, req dto_request.UpdateStudyRequest) (dto_response.GetMe, error)
 		SendVerificationEmail(ctx context.Context, email string) error
 		Logout(ctx context.Context, req dto_request.LogoutRequest) error
 		LoginWithGoogle(ctx context.Context, idToken string) (dto_response.LoginResponse, error)
@@ -143,7 +144,16 @@ func registerUser(req dto_request.RegisterRequest, passwordHash string) (entity.
 	if utf8.RuneCountInString(institution) > 150 {
 		return entity.User{}, myerror.InvalidRequest(errors.New("institution: at most 150 characters"))
 	}
-	if req.Semester != nil && (*req.Semester < 1 || *req.Semester > 14) {
+	switch req.StudyStatus {
+	case "", entity.StudyStatusUniversity:
+	case entity.StudyStatusStudent:
+		if req.Semester != nil {
+			return entity.User{}, myerror.InvalidRequest(errors.New("semester is only for mahasiswa"))
+		}
+	default:
+		return entity.User{}, myerror.InvalidRequest(errors.New("study_status: must be siswa or mahasiswa"))
+	}
+	if req.Semester != nil && !validSemester(*req.Semester) {
 		return entity.User{}, myerror.InvalidRequest(errors.New("semester: must be between 1 and 14"))
 	}
 	return entity.User{
@@ -153,6 +163,7 @@ func registerUser(req dto_request.RegisterRequest, passwordHash string) (entity.
 		PhoneNumber: req.PhoneNumber,
 		Institution: institution,
 		Semester:    req.Semester,
+		StudyStatus: req.StudyStatus,
 	}, nil
 }
 
@@ -284,7 +295,7 @@ func (s *authService) Login(ctx context.Context, req dto_request.LoginRequest) (
 func (s *authService) GetMe(ctx context.Context, userId string) (dto_response.GetMe, error) {
 	user, err := s.userRepository.GetById(ctx, nil, userId)
 	if err != nil { return dto_response.GetMe{}, err }
-	return dto_response.GetMe{PersonalInfo: dto_response.PersonalInfo{ID: userId, Fullname: user.Fullname, Email: user.Email, PhoneNumber: user.PhoneNumber, Role: string(user.Role), Institution: user.Institution, Semester: user.Semester}}, nil
+	return meOf(user), nil
 }
 
 func (s *authService) SendVerificationEmail(ctx context.Context, email string) error {
