@@ -31,4 +31,10 @@ func Register(app *gin.Engine, c *Controller, auth ...gin.HandlerFunc) {
 	r.PUT("/:id", c.Update)
 	r.DELETE("/:id", c.Delete)
 	r.POST("/:id/pdf-link", c.PDFLink)
+
+	p := app.Group("/api/v1/cv-photo", auth...)
+	p.GET("", c.PhotoInfo)
+	p.GET("/image", c.PhotoImage)
+	p.PUT("", c.SavePhoto)
+	p.DELETE("", c.DeletePhoto)
 }

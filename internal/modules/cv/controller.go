@@ -186,3 +186,91 @@ func (c *Controller) Download(ctx *gin.Context) {
 	ctx.Header("Cache-Control", "no-store")
 	ctx.Data(http.StatusOK, "application/pdf", out)
 }
+
+func (c *Controller) PhotoInfo(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	info, err := c.svc.PhotoInfo(ctx.Request.Context(), uid)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	ok(ctx, http.StatusOK, info)
+}
+
+// PhotoImage serves the owner's photo for the app's preview.
+func (c *Controller) PhotoImage(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	img, err := c.svc.PhotoImage(ctx.Request.Context(), uid)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Data(http.StatusOK, "image/jpeg", img)
+}
+
+// SavePhoto takes multipart "photo" plus the checklist fields formal,
+// plain_background and not_selfie ("true" or "false").
+func (c *Controller) SavePhoto(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	// Room for the 5 MB photo plus the form fields; a bigger body is cut off
+	// and then rejected as too large.
+	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, MaxPhotoBytes+(64<<10))
+	fh, err := ctx.FormFile("photo")
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			fail(ctx, photoFailure(http.StatusRequestEntityTooLarge, "photo_too_large", "Ukuran foto maksimal 5 MB."))
+			return
+		}
+		fail(ctx, photoFailure(http.StatusBadRequest, "photo_missing", "Pilih foto dulu."))
+		return
+	}
+	if fh.Size > MaxPhotoBytes {
+		fail(ctx, photoFailure(http.StatusRequestEntityTooLarge, "photo_too_large", "Ukuran foto maksimal 5 MB."))
+		return
+	}
+	file, err := fh.Open()
+	if err != nil {
+		fail(ctx, photoFailure(http.StatusBadRequest, "photo_missing", "Pilih foto dulu."))
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, MaxPhotoBytes+1))
+	if err != nil {
+		fail(ctx, photoFailure(http.StatusBadRequest, "photo_missing", "Pilih foto dulu."))
+		return
+	}
+	checks := PhotoChecks{
+		Formal:          ctx.PostForm("formal") == "true",
+		PlainBackground: ctx.PostForm("plain_background") == "true",
+		NotSelfie:       ctx.PostForm("not_selfie") == "true",
+	}
+	info, err := c.svc.SavePhoto(ctx.Request.Context(), uid, data, checks)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	ok(ctx, http.StatusOK, info)
+}
+
+func (c *Controller) DeletePhoto(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	if err := c.svc.DeletePhoto(ctx.Request.Context(), uid); err != nil {
+		fail(ctx, err)
+		return
+	}
+	ok(ctx, http.StatusOK, nil)
+}
