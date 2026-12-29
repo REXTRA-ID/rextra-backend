@@ -105,8 +105,20 @@ func displayURL(u string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(u, "www."), "/")
 }
 
-// Render draws the ATS CV within its page limit and reports what was trimmed.
-func Render(doc *entity.CVDocument) ([]byte, Layout, error) {
+// Variants of the same draft (spec 5.1).
+const (
+	VariantATS          = "ats"
+	VariantProfessional = "professional"
+)
+
+// Render draws the CV in the given variant within its page limit and reports
+// what was trimmed. photo is the owner's JPEG for the Profesional variant;
+// without it a placeholder keeps the same layout. Unknown variants draw ATS.
+func Render(doc *entity.CVDocument, variant string, photo []byte) ([]byte, Layout, error) {
+	st := atsStyle()
+	if variant == VariantProfessional {
+		st = professionalStyle(photo)
+	}
 	c := doc.Content
 	layout := Layout{PagesAllowed: 1, Trimmed: []Trimmed{}}
 	var items []entity.CVItem
@@ -136,7 +148,7 @@ func Render(doc *entity.CVDocument) ([]byte, Layout, error) {
 				keep = append(keep, it)
 			}
 		}
-		return draw(doc, keep, bulletCap)
+		return draw(doc, keep, bulletCap, st)
 	}
 	out, pages, err := try()
 	if err != nil {
@@ -177,28 +189,35 @@ var (
 	accent = [3]int{0, 61, 165}
 )
 
-func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int) ([]byte, int, error) {
-	c := doc.Content
-	l, ok := labelsByLang[doc.Language]
-	if !ok {
-		l = labelsByLang["id"]
+// style is what differs between the variants; the body is shared so both
+// read in the same order.
+type style struct {
+	setup   func(pdf *gofpdf.Fpdf)
+	family  string
+	italic  string // "" when the family has no italic
+	heading [3]int
+	text    func(pdf *gofpdf.Fpdf) func(string) string
+	header  func(pdf *gofpdf.Fpdf, doc *entity.CVDocument, l labels, text func(string) string)
+	top     float64
+}
+
+func atsStyle() style {
+	return style{
+		family: "Helvetica", italic: "I", heading: accent, top: 16,
+		text: func(pdf *gofpdf.Fpdf) func(string) string {
+			tr := pdf.UnicodeTranslatorFromDescriptor("")
+			return func(s string) string { return tr(clean(s)) }
+		},
+		header: atsHeader,
 	}
-	pdf := gofpdf.New("P", "mm", "A4", "")
-	pdf.SetCompression(false) // keeps the text readable by ATS parsers and tests
-	pdf.SetMargins(18, 16, 18)
-	pdf.SetAutoPageBreak(true, 16)
-	pdf.SetTitle(clean("CV "+c.Contact.Name+" - "+doc.TargetPosition), true)
-	pdf.SetAuthor(clean(c.Contact.Name), true)
-	tr := pdf.UnicodeTranslatorFromDescriptor("")
-	text := func(s string) string { return tr(clean(s)) }
-	color := func(v [3]int) { pdf.SetTextColor(v[0], v[1], v[2]) }
-	pdf.AddPage()
+}
+
+func atsHeader(pdf *gofpdf.Fpdf, doc *entity.CVDocument, _ labels, text func(string) string) {
+	c := doc.Content
 	left, _, right, _ := pdf.GetMargins()
 	width, _ := pdf.GetPageSize()
 	content := width - left - right
-
-	// Header: name, then contact and links as plain text lines.
-	color(ink)
+	pdf.SetTextColor(ink[0], ink[1], ink[2])
 	pdf.SetFont("Helvetica", "B", 18)
 	pdf.CellFormat(content, 8, text(c.Contact.Name), "", 1, "L", false, 0, "")
 	var contact []string
@@ -207,7 +226,7 @@ func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int) ([]byte,
 			contact = append(contact, v)
 		}
 	}
-	color(muted)
+	pdf.SetTextColor(muted[0], muted[1], muted[2])
 	pdf.SetFont("Helvetica", "", 9.5)
 	if len(contact) > 0 {
 		pdf.MultiCell(content, 4.6, text(strings.Join(contact, " | ")), "", "L", false)
@@ -219,16 +238,48 @@ func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int) ([]byte,
 	if len(links) > 0 {
 		pdf.MultiCell(content, 4.6, text(strings.Join(links, " | ")), "", "L", false)
 	}
+}
+
+func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int, st style) ([]byte, int, error) {
+	c := doc.Content
+	l, ok := labelsByLang[doc.Language]
+	if !ok {
+		l = labelsByLang["id"]
+	}
+	pdf := gofpdf.New("P", "mm", "A4", "")
+	pdf.SetCompression(false) // keeps the text readable by ATS parsers and tests
+	if st.setup != nil {
+		st.setup(pdf)
+	}
+	pdf.SetMargins(18, st.top, 18)
+	pdf.SetAutoPageBreak(true, 16)
+	pdf.SetTitle(clean("CV "+c.Contact.Name+" - "+doc.TargetPosition), true)
+	pdf.SetAuthor(clean(c.Contact.Name), true)
+	text := st.text(pdf)
+	color := func(v [3]int) { pdf.SetTextColor(v[0], v[1], v[2]) }
+	font := func(styleStr string, size float64) {
+		if styleStr == "I" {
+			styleStr = st.italic
+		}
+		pdf.SetFont(st.family, styleStr, size)
+	}
+	pdf.AddPage()
+	left, _, right, _ := pdf.GetMargins()
+	width, _ := pdf.GetPageSize()
+	content := width - left - right
+	st.header(pdf, doc, l, text)
+	// Later pages start at the normal top margin.
+	pdf.SetTopMargin(16)
 
 	heading := func(title string) {
 		if pdf.GetY() > 270 {
 			pdf.AddPage()
 		}
 		pdf.Ln(3.2)
-		color(accent)
-		pdf.SetFont("Helvetica", "B", 11)
+		color(st.heading)
+		font("B", 11)
 		pdf.CellFormat(content, 5.6, text(title), "", 1, "L", false, 0, "")
-		pdf.SetDrawColor(accent[0], accent[1], accent[2])
+		pdf.SetDrawColor(st.heading[0], st.heading[1], st.heading[2])
 		pdf.SetLineWidth(0.3)
 		y := pdf.GetY()
 		pdf.Line(left, y, left+content, y)
@@ -237,15 +288,15 @@ func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int) ([]byte,
 	}
 	// row prints a bold title on the left and a date on the right.
 	row := func(title, date string) {
-		pdf.SetFont("Helvetica", "", 9.5)
+		font("", 9.5)
 		dateW := pdf.GetStringWidth(text(date)) + 1
 		x, y := pdf.GetXY()
-		pdf.SetFont("Helvetica", "B", 10)
+		font("B", 10)
 		pdf.MultiCell(content-dateW-2, 5, text(title), "", "L", false)
 		after := pdf.GetY()
 		if date != "" {
 			pdf.SetXY(x+content-dateW, y)
-			pdf.SetFont("Helvetica", "", 9.5)
+			font("", 9.5)
 			color(muted)
 			pdf.CellFormat(dateW, 5, text(date), "", 0, "R", false, 0, "")
 			color(ink)
@@ -259,13 +310,13 @@ func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int) ([]byte,
 		if strings.TrimSpace(s) == "" {
 			return
 		}
-		pdf.SetFont("Helvetica", "I", 9.5)
+		font("I", 9.5)
 		color(muted)
 		pdf.MultiCell(content, 4.6, text(s), "", "L", false)
 		color(ink)
 	}
 	bullet := func(s string) {
-		pdf.SetFont("Helvetica", "", 10)
+		font("", 10)
 		x := pdf.GetX()
 		pdf.CellFormat(4, 4.9, text("•"), "", 0, "L", false, 0, "")
 		pdf.SetLeftMargin(left + 4)
@@ -274,7 +325,7 @@ func draw(doc *entity.CVDocument, items []entity.CVItem, bulletCap int) ([]byte,
 		pdf.SetX(x)
 	}
 	para := func(s string) {
-		pdf.SetFont("Helvetica", "", 10)
+		font("", 10)
 		pdf.MultiCell(content, 5, text(s), "", "L", false)
 	}
 

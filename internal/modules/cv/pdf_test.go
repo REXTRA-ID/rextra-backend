@@ -34,7 +34,7 @@ func sampleDoc(n int, relevantEvery int, bullets int, category string) *entity.C
 }
 
 func TestShortCVIsOnePageInReadingOrder(t *testing.T) {
-	out, layout, err := Render(sampleDoc(3, 1, 3, "Magang"))
+	out, layout, err := Render(sampleDoc(3, 1, 3, "Magang"), VariantATS, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestShortCVIsOnePageInReadingOrder(t *testing.T) {
 }
 
 func TestLongCVWithFourRelevantUsesAtMostTwoPages(t *testing.T) {
-	out, layout, err := Render(sampleDoc(20, 1, 6, "Proyek"))
+	out, layout, err := Render(sampleDoc(20, 1, 6, "Proyek"), VariantATS, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestLongCVWithFourRelevantUsesAtMostTwoPages(t *testing.T) {
 
 func TestFewRelevantKeepsOnePageAndDropsNotRelevantFirst(t *testing.T) {
 	// Every 7th of 12 is relevant: act-00 and act-07, fewer than four.
-	_, layout, err := Render(sampleDoc(12, 7, 4, "Magang"))
+	_, layout, err := Render(sampleDoc(12, 7, 4, "Magang"), VariantATS, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestFewRelevantKeepsOnePageAndDropsNotRelevantFirst(t *testing.T) {
 }
 
 func TestRelevantCertificatesDoNotUnlockTwoPages(t *testing.T) {
-	_, layout, err := Render(sampleDoc(10, 1, 4, "Sertifikasi"))
+	_, layout, err := Render(sampleDoc(10, 1, 4, "Sertifikasi"), VariantATS, nil)
 	if err != nil || layout.PagesAllowed != 1 || layout.Pages != 1 {
 		t.Fatalf("layout = %+v, %v", layout, err)
 	}
@@ -96,7 +96,7 @@ func TestRelevantCertificatesDoNotUnlockTwoPages(t *testing.T) {
 func TestExcludedActivitiesAreLeftOut(t *testing.T) {
 	doc := sampleDoc(3, 1, 2, "Magang")
 	doc.Content.Items[1].Included = false
-	out, layout, err := Render(doc)
+	out, layout, err := Render(doc, VariantATS, nil)
 	if err != nil || bytes.Contains(out, []byte("Peran 01")) || len(layout.Trimmed) != 0 {
 		t.Fatalf("excluded item printed or reported: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestEnglishHeadings(t *testing.T) {
 	doc := sampleDoc(1, 1, 1, "Proyek")
 	doc.Language = "en"
 	doc.Content.Education[0].Ongoing = true
-	out, _, err := Render(doc)
+	out, _, err := Render(doc, VariantATS, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestCharactersOutsideTheFontAreHandled(t *testing.T) {
 	}
 	doc := sampleDoc(1, 1, 1, "Proyek")
 	doc.Content.Items[0].Bullets = []string{"Kerja “tim” – naik 50% → target 😀 日本"}
-	out, _, err := Render(doc)
+	out, _, err := Render(doc, VariantATS, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

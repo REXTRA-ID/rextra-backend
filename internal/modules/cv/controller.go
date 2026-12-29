@@ -20,10 +20,12 @@ type Controller struct{ svc *Service }
 
 func NewController(svc *Service) *Controller { return &Controller{svc: svc} }
 
-// DocumentResponse is a draft plus how its PDF fits the page limit.
+// DocumentResponse is a draft plus how its PDF fits the page limit: Layout
+// is the ATS one (kept for older apps), Layouts has both variants.
 type DocumentResponse struct {
 	*entity.CVDocument
-	Layout Layout `json:"layout"`
+	Layout  Layout            `json:"layout"`
+	Layouts map[string]Layout `json:"layouts"`
 }
 
 func fail(ctx *gin.Context, err error) {
@@ -70,12 +72,17 @@ func bind(ctx *gin.Context, v any) bool {
 }
 
 func withLayout(ctx *gin.Context, status int, doc *entity.CVDocument) {
-	_, layout, err := Render(doc)
-	if err != nil {
-		fail(ctx, Failure{Status: http.StatusInternalServerError, Code: "pdf_failed", Message: "PDF belum bisa dibuat. Coba lagi."})
-		return
+	layouts := map[string]Layout{}
+	for _, v := range []string{VariantATS, VariantProfessional} {
+		// The photo does not change the size of the header, so no photo is needed to measure.
+		_, layout, err := Render(doc, v, nil)
+		if err != nil {
+			fail(ctx, Failure{Status: http.StatusInternalServerError, Code: "pdf_failed", Message: "PDF belum bisa dibuat. Coba lagi."})
+			return
+		}
+		layouts[v] = layout
 	}
-	ok(ctx, status, DocumentResponse{CVDocument: doc, Layout: layout})
+	ok(ctx, status, DocumentResponse{CVDocument: doc, Layout: layouts[VariantATS], Layouts: layouts})
 }
 
 func (c *Controller) Create(ctx *gin.Context) {
@@ -167,7 +174,13 @@ func (c *Controller) PDFLink(ctx *gin.Context) {
 	if !good {
 		return
 	}
-	link, err := c.svc.PDFLink(ctx.Request.Context(), uid, id)
+	var req struct {
+		Variant string `json:"variant"`
+	}
+	if ctx.Request.ContentLength != 0 && !bind(ctx, &req) {
+		return
+	}
+	link, err := c.svc.PDFLink(ctx.Request.Context(), uid, id, req.Variant)
 	if err != nil {
 		fail(ctx, err)
 		return

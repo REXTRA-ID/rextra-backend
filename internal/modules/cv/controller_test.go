@@ -37,19 +37,19 @@ func TestLinkSignatureAndExpiry(t *testing.T) {
 	t.Setenv("JWT_SECRET", "secret")
 	doc, usr := uuid.New(), uuid.New()
 	now := time.Now()
-	token := SignLink(doc, usr, now.Add(time.Minute))
-	if d, u, ok := parseLink(token, now); !ok || d != doc || u != usr {
+	token := SignLink(doc, usr, VariantATS, now.Add(time.Minute))
+	if d, u, _, ok := parseLink(token, now); !ok || d != doc || u != usr {
 		t.Fatal("valid link refused")
 	}
-	if _, _, ok := parseLink(token, now.Add(2*time.Minute)); ok {
+	if _, _, _, ok := parseLink(token, now.Add(2*time.Minute)); ok {
 		t.Fatal("expired link accepted")
 	}
-	other := SignLink(uuid.New(), usr, now.Add(time.Minute))
+	other := SignLink(uuid.New(), usr, VariantATS, now.Add(time.Minute))
 	forged := strings.SplitN(other, ".", 2)[0] + "." + strings.SplitN(token, ".", 2)[1]
-	if _, _, ok := parseLink(forged, now); ok {
+	if _, _, _, ok := parseLink(forged, now); ok {
 		t.Fatal("forged link accepted")
 	}
-	if FileName("Sari Uji-Pratama ") != "CV_Sari_Uji_Pratama_ATS.pdf" || FileName("日本") != "CV_ATS.pdf" {
+	if FileName("Sari Uji-Pratama ", VariantATS) != "CV_Sari_Uji_Pratama_ATS.pdf" || FileName("日本", VariantATS) != "CV_ATS.pdf" {
 		t.Fatal("file name")
 	}
 }
