@@ -107,24 +107,6 @@ func mentions(text, word string) bool {
 	}
 }
 
-// mentionsKeyword accepts any part of a combined name: "Kafka" is enough for
-// "Message Queue (Kafka/RabbitMQ)".
-func mentionsKeyword(text, keyword string) bool {
-	if mentions(text, keyword) {
-		return true
-	}
-	parts := keywordParts.Split(keyword, -1)
-	if len(parts) < 2 {
-		return false
-	}
-	for _, p := range parts {
-		if mentions(text, p) {
-			return true
-		}
-	}
-	return false
-}
-
 func included(c *entity.CVContent) []entity.CVItem {
 	var out []entity.CVItem
 	for _, it := range c.Items {
