@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	dto_request "rextra-backend/internal/dto/request"
+	dto_response "rextra-backend/internal/dto/response"
 	"rextra-backend/internal/entity"
 	portfolioSvc "rextra-backend/internal/modules/portfolio/service"
 	myerror "rextra-backend/internal/pkg/error"
@@ -281,5 +282,44 @@ func TestFinishedActivityIsSavedToThePortfolioOnce(t *testing.T) {
 	}
 	if _, err := svc.SaveToPortfolio(ctx, user, a.ID, entry); err != nil {
 		t.Errorf("saving again after delete: %v", err)
+	}
+}
+
+// The CV needs the organizer and a proof link; a portfolio entry saved from
+// Eksplorasi takes them from the activity unless the user typed others.
+func TestPortfolioEntryFromExplorationKeepsOrganizerAndLink(t *testing.T) {
+	db := testDB(t)
+	port := portfolioSvc.NewPortfolio(db)
+	svc := New(db)
+	ctx := context.Background()
+	user := newUser(t, db)
+	sem, _ := port.CreateSemester(ctx, user, dto_request.PortfolioSemesterRequest{Semester: 6, Status: "ongoing"})
+	base := dto_request.PortfolioActivityRequest{
+		Name: "Magang Data Analyst", Category: "Magang", IsFinished: true, StartDate: "2026-02-01", EndDate: "2026-07-31", Role: "Data Analyst Intern",
+	}
+	save := func(entry dto_request.PortfolioActivityRequest) dto_response.PortfolioActivity {
+		t.Helper()
+		req := internship()
+		req.StartDate, req.EndDate, req.Status = "2026-02-01", "2026-07-31", "done"
+		a, err := svc.Create(ctx, user, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := svc.SaveToPortfolio(ctx, user, a.ID, dto_request.ExplorationToPortfolioRequest{SemesterID: sem.ID, PortfolioActivityRequest: entry})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	p := save(base)
+	if p.Organization != "PT Contoh" || p.ProofLink != "https://example.com/magang" {
+		t.Errorf("defaults = %q %q", p.Organization, p.ProofLink)
+	}
+	typed := base
+	typed.Organization, typed.ProofLink = "PT Lain", "https://contoh.id/sertifikat"
+	p = save(typed)
+	if p.Organization != "PT Lain" || p.ProofLink != "https://contoh.id/sertifikat" {
+		t.Errorf("typed = %q %q", p.Organization, p.ProofLink)
 	}
 }

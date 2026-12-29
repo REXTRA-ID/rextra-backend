@@ -9,14 +9,17 @@ type PortfolioSemester struct {
 }
 
 type PortfolioActivity struct {
-	ID         string  `json:"id"`
-	SemesterID string  `json:"semester_id"`
-	Name       string  `json:"name"`
-	Category   string  `json:"category"`
-	IsFinished bool    `json:"is_finished"`
-	StartDate  string  `json:"start_date"`
-	EndDate    *string `json:"end_date"`
-	Role       string  `json:"role"`
-	Activities string  `json:"activities"`
-	Outcomes   string  `json:"outcomes"`
+	ID           string  `json:"id"`
+	SemesterID   string  `json:"semester_id"`
+	Name         string  `json:"name"`
+	Category     string  `json:"category"`
+	IsFinished   bool    `json:"is_finished"`
+	StartDate    string  `json:"start_date"`
+	EndDate      *string `json:"end_date"`
+	Role         string  `json:"role"`
+	Activities   string  `json:"activities"`
+	Outcomes     string  `json:"outcomes"`
+	Organization string  `json:"organization"`
+	Location     string  `json:"location"`
+	ProofLink    string  `json:"proof_link"`
 }

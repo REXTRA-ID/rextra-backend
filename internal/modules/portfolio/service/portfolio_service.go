@@ -12,6 +12,7 @@ import (
 	dto_response "rextra-backend/internal/dto/response"
 	"rextra-backend/internal/entity"
 	myerror "rextra-backend/internal/pkg/error"
+	"rextra-backend/internal/pkg/weblink"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -100,6 +101,15 @@ func applyActivity(a *entity.PortfolioActivity, req dto_request.PortfolioActivit
 	if a.Outcomes, err = text("outcomes", req.Outcomes, 1000, false); err != nil {
 		return err
 	}
+	if a.Organization, err = text("organization", req.Organization, 150, false); err != nil {
+		return err
+	}
+	if a.Location, err = text("location", req.Location, 100, false); err != nil {
+		return err
+	}
+	if a.ProofLink, err = weblink.Normalize(req.ProofLink); err != nil {
+		return invalid("proof_link: %s", err.Error())
+	}
 	start, err := time.Parse(dateLayout, strings.TrimSpace(req.StartDate))
 	if err != nil {
 		return invalid("start_date: use YYYY-MM-DD")
@@ -144,6 +154,7 @@ func activityResponse(a entity.PortfolioActivity) dto_response.PortfolioActivity
 		Category: a.Category, IsFinished: a.IsFinished,
 		StartDate: a.StartDate.Format(dateLayout), EndDate: end,
 		Role: a.Role, Activities: a.Activities, Outcomes: a.Outcomes,
+		Organization: a.Organization, Location: a.Location, ProofLink: a.ProofLink,
 	}
 }
 

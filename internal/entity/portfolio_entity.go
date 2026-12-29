@@ -32,8 +32,12 @@ type PortfolioActivity struct {
 	Role       string     `json:"role" gorm:"not null"`
 	Activities string     `json:"activities" gorm:"type:text;not null;default:''"`
 	Outcomes   string     `json:"outcomes" gorm:"type:text;not null;default:''"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	// Optional details a CV needs: where it happened and a proof link.
+	Organization string    `json:"organization" gorm:"size:150;not null;default:''"`
+	Location     string    `json:"location" gorm:"size:100;not null;default:''"`
+	ProofLink    string    `json:"proof_link" gorm:"size:500;not null;default:''"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 func (PortfolioActivity) TableName() string { return "portfolio_activities" }

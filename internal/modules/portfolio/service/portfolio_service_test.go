@@ -208,3 +208,61 @@ func TestPortfolioFinishedEndDate(t *testing.T) {
 		t.Errorf("ongoing with future end: %+v %v", got, err)
 	}
 }
+
+func TestPortfolioActivityCVFieldsAreOptional(t *testing.T) {
+	db := testDB(t)
+	svc := NewPortfolio(db)
+	ctx := context.Background()
+	user := newUser(t, db)
+	sem, _ := svc.CreateSemester(ctx, user, dto_request.PortfolioSemesterRequest{Semester: 4, Status: "ongoing"})
+
+	plain, err := svc.CreateActivity(ctx, user, sem.ID, activity())
+	if err != nil || plain.Organization != "" || plain.Location != "" || plain.ProofLink != "" {
+		t.Fatalf("without cv fields = %+v, %v", plain, err)
+	}
+
+	req := activity()
+	req.Organization = " Dicoding Indonesia "
+	req.Location = " Bandung "
+	req.ProofLink = "dicoding.com/certificates/ABC123"
+	got, err := svc.CreateActivity(ctx, user, sem.ID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Organization != "Dicoding Indonesia" || got.Location != "Bandung" || got.ProofLink != "https://dicoding.com/certificates/ABC123" {
+		t.Fatalf("cv fields = %+v", got)
+	}
+	again, _ := svc.GetActivity(ctx, user, got.ID)
+	if again.Organization != "Dicoding Indonesia" || again.ProofLink != "https://dicoding.com/certificates/ABC123" {
+		t.Fatalf("stored cv fields = %+v", again)
+	}
+}
+
+func TestPortfolioActivityRejectsBadProofLink(t *testing.T) {
+	db := testDB(t)
+	svc := NewPortfolio(db)
+	ctx := context.Background()
+	user := newUser(t, db)
+	sem, _ := svc.CreateSemester(ctx, user, dto_request.PortfolioSemesterRequest{Semester: 5, Status: "ongoing"})
+	for _, link := range []string{"bukan tautan", "ftp://files.example.com/a", "https://", "javascript:alert(1)"} {
+		req := activity()
+		req.ProofLink = link
+		_, err := svc.CreateActivity(ctx, user, sem.ID, req)
+		if status(err) != http.StatusBadRequest || !strings.Contains(detail(err), "proof_link") {
+			t.Fatalf("%q: %v", link, err)
+		}
+	}
+	long := activity()
+	long.Organization = strings.Repeat("a", 151)
+	if _, err := svc.CreateActivity(ctx, user, sem.ID, long); status(err) != http.StatusBadRequest || !strings.Contains(detail(err), "organization") {
+		t.Fatalf("long organization: %v", err)
+	}
+}
+
+func detail(err error) string {
+	var e myerror.Error
+	if errors.As(err, &e) {
+		return e.Detail
+	}
+	return ""
+}
