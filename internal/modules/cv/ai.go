@@ -118,6 +118,23 @@ type Scorer interface {
 	ReviewActivity(ctx context.Context, req AIActivityReviewRequest) (AIScoreResponse, error)
 }
 
+// AIJobRequest is a pasted job ad without the recruiter's contact details.
+type AIJobRequest struct {
+	Text string `json:"text"`
+}
+
+// AIJobResponse has no positions when the text is not a job ad.
+type AIJobResponse struct {
+	Company   string                `json:"company"`
+	Language  string                `json:"language"`
+	Positions entity.CVJobPositions `json:"positions"`
+}
+
+// JobReader lists the requirements of a job ad.
+type JobReader interface {
+	ReadJob(ctx context.Context, req AIJobRequest) (AIJobResponse, error)
+}
+
 // Drafter writes the AI part of a draft.
 type Drafter interface {
 	Draft(ctx context.Context, req AIDraftRequest) (AIDraftResponse, error)
@@ -149,6 +166,12 @@ func (d *httpDrafter) Score(ctx context.Context, req AIScoreRequest) (AIScoreRes
 func (d *httpDrafter) ReviewActivity(ctx context.Context, req AIActivityReviewRequest) (AIScoreResponse, error) {
 	var out AIScoreResponse
 	err := d.post(ctx, "activity", req, &out)
+	return out, err
+}
+
+func (d *httpDrafter) ReadJob(ctx context.Context, req AIJobRequest) (AIJobResponse, error) {
+	var out AIJobResponse
+	err := d.post(ctx, "job", req, &out)
 	return out, err
 }
 

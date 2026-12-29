@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 
 	"rextra-backend/internal/entity"
 	"rextra-backend/internal/utils"
@@ -207,6 +208,66 @@ func (c *Controller) quality(report func(*Service, context.Context, uuid.UUID, u
 		}
 		ok(ctx, http.StatusOK, r)
 	}
+}
+
+// CheckJob compares a pasted job ad with the CV; it uses one free check.
+func (c *Controller) CheckJob(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	id, good := docID(ctx)
+	var req JobCheckRequest
+	if !good || !bind(ctx, &req) {
+		return
+	}
+	fit, err := c.svc.CheckJob(ctx.Request.Context(), uid, id, req)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	ok(ctx, http.StatusOK, fit)
+}
+
+func (c *Controller) JobChecks(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	id, good := docID(ctx)
+	if !good {
+		return
+	}
+	list, err := c.svc.JobChecks(ctx.Request.Context(), uid, id)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	ok(ctx, http.StatusOK, list)
+}
+
+// JobFit takes ?position= for a job ad with more than one position.
+func (c *Controller) JobFit(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	id, good := docID(ctx)
+	if !good {
+		return
+	}
+	checkID, err := uuid.Parse(ctx.Param("check_id"))
+	position, perr := strconv.Atoi(ctx.DefaultQuery("position", "0"))
+	if err != nil || perr != nil {
+		fail(ctx, Failure{Status: http.StatusNotFound, Code: "not_found", Message: "Hasil cek lowongan tidak ditemukan."})
+		return
+	}
+	fit, err := c.svc.JobFit(ctx.Request.Context(), uid, id, checkID, position)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	ok(ctx, http.StatusOK, fit)
 }
 
 // Download serves the PDF of a signed link; it needs no login.

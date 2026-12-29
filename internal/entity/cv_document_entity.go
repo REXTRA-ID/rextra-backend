@@ -24,8 +24,12 @@ type CVDocument struct {
 	// Review is the last AI review; ReviewsUsed counts them against the limit.
 	Review      *CVReview `json:"-" gorm:"type:jsonb"`
 	ReviewsUsed int       `json:"-" gorm:"not null;default:0"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	// JobChecksUsed counts job ads compared with this draft; JobReads also
+	// counts pasted texts that were no job ad.
+	JobChecksUsed int       `json:"-" gorm:"not null;default:0"`
+	JobReads      int       `json:"-" gorm:"not null;default:0"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 
 	User User `json:"-" gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
 }

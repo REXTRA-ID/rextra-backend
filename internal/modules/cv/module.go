@@ -34,6 +34,10 @@ func Register(app *gin.Engine, c *Controller, auth ...gin.HandlerFunc) {
 	r.GET("/:id/score", c.quality((*Service).Quality))
 	r.POST("/:id/score", c.quality((*Service).Review))
 
+	r.GET("/:id/job-checks", c.JobChecks)
+	r.POST("/:id/job-checks", c.CheckJob)
+	r.GET("/:id/job-checks/:check_id", c.JobFit)
+
 	// Quality of one Portofolio activity: open to every user, not only Achiever.
 	a := app.Group("/api/v1/portfolio/activities", auth...)
 	a.GET("/:id/quality", c.quality((*Service).ActivityQuality))

@@ -30,7 +30,7 @@ func testDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(&entity.User{}, &entity.Persona{}, &entity.PortfolioSemester{}, &entity.PortfolioActivity{},
-		&entity.UserLink{}, &entity.TokenWallet{}, &entity.TokenLedger{}, &entity.TokenGrant{}, &entity.CVDocument{}, &entity.UserPhoto{}); err != nil {
+		&entity.UserLink{}, &entity.TokenWallet{}, &entity.TokenLedger{}, &entity.TokenGrant{}, &entity.CVDocument{}, &entity.CVJobCheck{}, &entity.UserPhoto{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

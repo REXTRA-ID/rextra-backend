@@ -27,7 +27,7 @@ func Migrate(db *gorm.DB) error {
 		&entity.PortfolioSemester{},
 		&entity.PortfolioActivity{},
 		&entity.UserLink{},
-		&entity.CVDocument{}, &entity.UserPhoto{},
+		&entity.CVDocument{}, &entity.CVJobCheck{}, &entity.UserPhoto{},
 		&entity.ExplorationCatalogItem{},
 		&entity.ExplorationActivity{},
 		&entity.ExplorationStage{},
