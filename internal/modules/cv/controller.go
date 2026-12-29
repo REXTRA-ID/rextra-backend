@@ -1,6 +1,7 @@
 package cv
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -186,6 +187,26 @@ func (c *Controller) PDFLink(ctx *gin.Context) {
 		return
 	}
 	ok(ctx, http.StatusOK, link)
+}
+
+// quality answers with a report: GET checks for free, POST uses an AI review.
+func (c *Controller) quality(report func(*Service, context.Context, uuid.UUID, uuid.UUID) (Report, error)) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		uid, good := user(ctx)
+		if !good {
+			return
+		}
+		id, good := docID(ctx)
+		if !good {
+			return
+		}
+		r, err := report(c.svc, ctx.Request.Context(), uid, id)
+		if err != nil {
+			fail(ctx, err)
+			return
+		}
+		ok(ctx, http.StatusOK, r)
+	}
 }
 
 // Download serves the PDF of a signed link; it needs no login.

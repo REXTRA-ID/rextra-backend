@@ -72,6 +72,41 @@ type AIDraftResponse struct {
 	RejectedBullets int           `json:"rejected_bullets"`
 }
 
+type AIScoreItem struct {
+	ID           string   `json:"id"`
+	Section      string   `json:"section"`
+	Title        string   `json:"title"`
+	Name         string   `json:"name"`
+	Organization string   `json:"organization"`
+	Original     string   `json:"original"`
+	Bullets      []string `json:"bullets"`
+}
+
+// AIScoreRequest carries no contact data, links, institution or GPA (spec 8.3).
+type AIScoreRequest struct {
+	Language       string        `json:"language"`
+	TargetPosition string        `json:"target_position"`
+	Education      []AIEducation `json:"education"`
+	Summary        string        `json:"summary"`
+	Items          []AIScoreItem `json:"items"`
+}
+
+type AIFinding struct {
+	ID         string `json:"id"`
+	Before     string `json:"before"`
+	Issue      string `json:"issue"`
+	Suggestion string `json:"suggestion"`
+}
+
+type AIScoreResponse struct {
+	Findings []AIFinding `json:"findings"`
+}
+
+// Scorer reviews the writing of a CV.
+type Scorer interface {
+	Score(ctx context.Context, req AIScoreRequest) (AIScoreResponse, error)
+}
+
 // Drafter writes the AI part of a draft.
 type Drafter interface {
 	Draft(ctx context.Context, req AIDraftRequest) (AIDraftResponse, error)
@@ -82,39 +117,47 @@ type httpDrafter struct {
 	client       *http.Client
 }
 
-// NewHTTPDrafter calls REXTRA-AI's /api/v1/cv/draft with the shared
+// NewHTTPDrafter calls REXTRA-AI's /api/v1/cv routes with the shared
 // internal key; nothing from the user's request headers is forwarded.
 func NewHTTPDrafter(baseURL, key string) Drafter {
 	return &httpDrafter{baseURL: strings.TrimRight(baseURL, "/"), key: key, client: &http.Client{Timeout: AITimeout}}
 }
 
 func (d *httpDrafter) Draft(ctx context.Context, req AIDraftRequest) (AIDraftResponse, error) {
+	var out AIDraftResponse
+	err := d.post(ctx, "draft", req, &out)
+	return out, err
+}
+
+func (d *httpDrafter) Score(ctx context.Context, req AIScoreRequest) (AIScoreResponse, error) {
+	var out AIScoreResponse
+	err := d.post(ctx, "score", req, &out)
+	return out, err
+}
+
+func (d *httpDrafter) post(ctx context.Context, action string, req, out any) error {
 	body, err := json.Marshal(req)
 	if err != nil {
-		return AIDraftResponse{}, err
+		return err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, d.baseURL+"/api/v1/cv/draft", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, d.baseURL+"/api/v1/cv/"+action, bytes.NewReader(body))
 	if err != nil {
-		return AIDraftResponse{}, err
+		return err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("X-Internal-Key", d.key)
 	resp, err := d.client.Do(httpReq)
 	if err != nil {
-		return AIDraftResponse{}, err
+		return err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
-		return AIDraftResponse{}, err
+		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return AIDraftResponse{}, fmt.Errorf("cv draft: AI answered %d", resp.StatusCode)
+		return fmt.Errorf("cv %s: AI answered %d", action, resp.StatusCode)
 	}
-	var out AIDraftResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return AIDraftResponse{}, err
-	}
-	return out, nil
+	return json.Unmarshal(raw, out)
 }

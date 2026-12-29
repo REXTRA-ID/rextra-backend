@@ -21,8 +21,11 @@ type CVDocument struct {
 	Language       string    `json:"language" gorm:"size:2;not null"`
 	TargetPosition string    `json:"target_position" gorm:"size:150;not null"`
 	Content        CVContent `json:"content" gorm:"type:jsonb;not null"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	// Review is the last AI review; ReviewsUsed counts them against the limit.
+	Review      *CVReview `json:"-" gorm:"type:jsonb"`
+	ReviewsUsed int       `json:"-" gorm:"not null;default:0"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 
 	User User `json:"-" gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
 }
@@ -101,6 +104,43 @@ type CVContent struct {
 	Skills    CVSkills           `json:"skills"`
 	Languages []CVSpokenLanguage `json:"languages"`
 	Questions []CVQuestion       `json:"questions"`
+}
+
+// CVFinding is what the AI said about one text. It no longer applies once
+// that text (Before) is changed.
+type CVFinding struct {
+	ActivityID string `json:"activity_id"` // or "summary"
+	Before     string `json:"before"`
+	Issue      string `json:"issue"`
+	Suggestion string `json:"suggestion"`
+}
+
+type CVReview struct {
+	At       time.Time   `json:"at"`
+	Findings []CVFinding `json:"findings"`
+	// Known holds hashes of the reviewed texts and of the AI's suggestions.
+	Known []string `json:"known"`
+	// InternalScore is 0..100, kept for calibration and never shown.
+	InternalScore int `json:"internal_score"`
+}
+
+func (r *CVReview) Scan(value any) error {
+	switch v := value.(type) {
+	case string:
+		return json.Unmarshal([]byte(v), r)
+	case []byte:
+		return json.Unmarshal(v, r)
+	default:
+		return errors.New("cv review: unsupported type")
+	}
+}
+
+func (r CVReview) Value() (driver.Value, error) {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
 }
 
 // Scan reads jsonb, which arrives as text under the simple protocol.

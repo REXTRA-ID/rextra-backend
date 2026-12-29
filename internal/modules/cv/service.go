@@ -96,13 +96,15 @@ type Summary struct {
 }
 
 type Service struct {
-	db  *gorm.DB
-	ai  Drafter // nil when REXTRA-AI is not configured
-	now func() time.Time
+	db     *gorm.DB
+	ai     Drafter // nil when REXTRA-AI is not configured
+	scorer Scorer  // same
+	now    func() time.Time
 }
 
 func NewService(db *gorm.DB, ai Drafter) *Service {
-	return &Service{db: db, ai: ai, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+	scorer, _ := ai.(Scorer)
+	return &Service{db: db, ai: ai, scorer: scorer, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
 }
 
 func tooLong(s string, max int) bool { return utf8.RuneCountInString(s) > max }
