@@ -101,14 +101,20 @@ func applyActivity(a *entity.PortfolioActivity, req dto_request.PortfolioActivit
 	if a.Outcomes, err = text("outcomes", req.Outcomes, 1000, false); err != nil {
 		return err
 	}
-	if a.Organization, err = text("organization", req.Organization, 150, false); err != nil {
-		return err
+	if req.Organization != nil {
+		if a.Organization, err = text("organization", *req.Organization, 150, false); err != nil {
+			return err
+		}
 	}
-	if a.Location, err = text("location", req.Location, 100, false); err != nil {
-		return err
+	if req.Location != nil {
+		if a.Location, err = text("location", *req.Location, 100, false); err != nil {
+			return err
+		}
 	}
-	if a.ProofLink, err = weblink.Normalize(req.ProofLink); err != nil {
-		return invalid("proof_link: %s", err.Error())
+	if req.ProofLink != nil {
+		if a.ProofLink, err = weblink.Normalize(*req.ProofLink); err != nil {
+			return invalid("proof_link: %s", err.Error())
+		}
 	}
 	start, err := time.Parse(dateLayout, strings.TrimSpace(req.StartDate))
 	if err != nil {

@@ -81,7 +81,13 @@ func normalize(name string, p platform, raw string) (string, error) {
 		if !hasDomain(host, p.domains) {
 			return "", invalid("%s: must be a link to %s", name, p.domains[0])
 		}
-		if u, err := url.Parse(link); err != nil || strings.Trim(u.Path, "/") == "" {
+		// Only the platform's own home page is refused; a profile may live
+		// on a subdomain (nama.medium.com) with no path.
+		isHome := false
+		for _, d := range p.domains {
+			isHome = isHome || host == d
+		}
+		if u, err := url.Parse(link); err != nil || (isHome && strings.Trim(u.Path, "/") == "") {
 			return "", invalid("%s: link to your profile, not the home page", name)
 		}
 	}

@@ -14,7 +14,6 @@ import (
 	"rextra-backend/internal/entity"
 	portfolioSvc "rextra-backend/internal/modules/portfolio/service"
 	myerror "rextra-backend/internal/pkg/error"
-	"rextra-backend/internal/pkg/weblink"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -325,16 +324,11 @@ func (s *explorationService) SaveToPortfolio(ctx context.Context, userID, id str
 		if a.PortfolioActivityID != nil {
 			return myerror.RecordAlreadyExist("portfolio entry for this activity")
 		}
+		// The organizer is the default; the Eksplorasi link may be a
+		// registration page, so it is not taken as proof.
 		entry := req.PortfolioActivityRequest
-		if strings.TrimSpace(entry.Organization) == "" {
-			entry.Organization = a.Organizer
-		}
-		if strings.TrimSpace(entry.ProofLink) == "" {
-			// Older activities may hold a link the portfolio would refuse;
-			// it is then left out rather than blocking the save.
-			if _, err := weblink.Normalize(a.Link); err == nil {
-				entry.ProofLink = a.Link
-			}
+		if entry.Organization == nil {
+			entry.Organization = &a.Organizer
 		}
 		out, err = portfolioSvc.NewPortfolio(tx).CreateActivity(ctx, userID, req.SemesterID, entry)
 		if err != nil {

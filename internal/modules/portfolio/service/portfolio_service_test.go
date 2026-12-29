@@ -222,9 +222,9 @@ func TestPortfolioActivityCVFieldsAreOptional(t *testing.T) {
 	}
 
 	req := activity()
-	req.Organization = " Dicoding Indonesia "
-	req.Location = " Bandung "
-	req.ProofLink = "dicoding.com/certificates/ABC123"
+	req.Organization = ptr(" Dicoding Indonesia ")
+	req.Location = ptr(" Bandung ")
+	req.ProofLink = ptr("dicoding.com/certificates/ABC123")
 	got, err := svc.CreateActivity(ctx, user, sem.ID, req)
 	if err != nil {
 		t.Fatal(err)
@@ -246,14 +246,14 @@ func TestPortfolioActivityRejectsBadProofLink(t *testing.T) {
 	sem, _ := svc.CreateSemester(ctx, user, dto_request.PortfolioSemesterRequest{Semester: 5, Status: "ongoing"})
 	for _, link := range []string{"bukan tautan", "ftp://files.example.com/a", "https://", "javascript:alert(1)"} {
 		req := activity()
-		req.ProofLink = link
+		req.ProofLink = ptr(link)
 		_, err := svc.CreateActivity(ctx, user, sem.ID, req)
 		if status(err) != http.StatusBadRequest || !strings.Contains(detail(err), "proof_link") {
 			t.Fatalf("%q: %v", link, err)
 		}
 	}
 	long := activity()
-	long.Organization = strings.Repeat("a", 151)
+	long.Organization = ptr(strings.Repeat("a", 151))
 	if _, err := svc.CreateActivity(ctx, user, sem.ID, long); status(err) != http.StatusBadRequest || !strings.Contains(detail(err), "organization") {
 		t.Fatalf("long organization: %v", err)
 	}
@@ -265,4 +265,32 @@ func detail(err error) string {
 		return e.Detail
 	}
 	return ""
+}
+
+func ptr(s string) *string { return &s }
+
+// An older app sends no CV fields when it edits an activity; the stored
+// values must survive. An empty string clears a field on purpose.
+func TestPortfolioUpdateKeepsCVFieldsTheClientDidNotSend(t *testing.T) {
+	db := testDB(t)
+	svc := NewPortfolio(db)
+	ctx := context.Background()
+	user := newUser(t, db)
+	sem, _ := svc.CreateSemester(ctx, user, dto_request.PortfolioSemesterRequest{Semester: 7, Status: "ongoing"})
+	req := activity()
+	req.Organization, req.Location, req.ProofLink = ptr("PT A"), ptr("Bandung"), ptr("https://a.id/x")
+	act, err := svc.CreateActivity(ctx, user, sem.ID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.UpdateActivity(ctx, user, act.ID, activity())
+	if err != nil || got.Organization != "PT A" || got.Location != "Bandung" || got.ProofLink != "https://a.id/x" {
+		t.Fatalf("fields not sent were lost: %+v, %v", got, err)
+	}
+	clear := activity()
+	clear.Organization, clear.ProofLink = ptr(""), ptr("")
+	got, err = svc.UpdateActivity(ctx, user, act.ID, clear)
+	if err != nil || got.Organization != "" || got.ProofLink != "" || got.Location != "Bandung" {
+		t.Fatalf("clearing = %+v, %v", got, err)
+	}
 }

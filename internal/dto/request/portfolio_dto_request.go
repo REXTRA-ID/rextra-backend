@@ -15,7 +15,8 @@ type PortfolioActivityRequest struct {
 	Activities string `json:"activities"`
 	Outcomes   string `json:"outcomes"`
 	// Optional, used by the CV generator.
-	Organization string `json:"organization"`
-	Location     string `json:"location"`
-	ProofLink    string `json:"proof_link"`
+	// Omitted (nil) keeps the stored value; "" clears it.
+	Organization *string `json:"organization"`
+	Location     *string `json:"location"`
+	ProofLink    *string `json:"proof_link"`
 }

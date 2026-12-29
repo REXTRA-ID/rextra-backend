@@ -285,9 +285,11 @@ func TestFinishedActivityIsSavedToThePortfolioOnce(t *testing.T) {
 	}
 }
 
-// The CV needs the organizer and a proof link; a portfolio entry saved from
-// Eksplorasi takes them from the activity unless the user typed others.
-func TestPortfolioEntryFromExplorationKeepsOrganizerAndLink(t *testing.T) {
+// The CV needs the organizer: a portfolio entry saved from Eksplorasi takes
+// it from the activity when the client sends none, keeps what the user
+// typed, and stays empty when the user cleared it. The Eksplorasi link may
+// be a registration page, so it is never used as proof.
+func TestPortfolioEntryFromExplorationKeepsOrganizer(t *testing.T) {
 	db := testDB(t)
 	port := portfolioSvc.NewPortfolio(db)
 	svc := New(db)
@@ -311,15 +313,19 @@ func TestPortfolioEntryFromExplorationKeepsOrganizerAndLink(t *testing.T) {
 		}
 		return p
 	}
+	str := func(s string) *string { return &s }
 
-	p := save(base)
-	if p.Organization != "PT Contoh" || p.ProofLink != "https://example.com/magang" {
-		t.Errorf("defaults = %q %q", p.Organization, p.ProofLink)
+	if p := save(base); p.Organization != "PT Contoh" || p.ProofLink != "" {
+		t.Errorf("not sent = %q %q", p.Organization, p.ProofLink)
 	}
 	typed := base
-	typed.Organization, typed.ProofLink = "PT Lain", "https://contoh.id/sertifikat"
-	p = save(typed)
-	if p.Organization != "PT Lain" || p.ProofLink != "https://contoh.id/sertifikat" {
+	typed.Organization, typed.ProofLink = str("PT Lain"), str("https://contoh.id/sertifikat")
+	if p := save(typed); p.Organization != "PT Lain" || p.ProofLink != "https://contoh.id/sertifikat" {
 		t.Errorf("typed = %q %q", p.Organization, p.ProofLink)
+	}
+	cleared := base
+	cleared.Organization = str("")
+	if p := save(cleared); p.Organization != "" {
+		t.Errorf("cleared organizer came back: %q", p.Organization)
 	}
 }

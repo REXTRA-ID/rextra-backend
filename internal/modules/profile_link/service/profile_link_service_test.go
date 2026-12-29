@@ -174,3 +174,25 @@ func TestLinksArePrivateToTheirUser(t *testing.T) {
 		t.Fatalf("user a sees %+v", got)
 	}
 }
+
+// A profile can live on a subdomain (nama.medium.com) with no path; only the
+// platform's own home page is refused.
+func TestProfileOnSubdomainIsAccepted(t *testing.T) {
+	db := testDB(t)
+	svc := New(db)
+	ctx := context.Background()
+	user := newUser(t, db)
+	got, err := svc.Replace(ctx, user, links("medium", "https://nama.medium.com"))
+	if err != nil || len(got) != 1 || got[0].URL != "https://nama.medium.com" {
+		t.Fatalf("subdomain = %+v, %v", got, err)
+	}
+	for _, home := range []string{"https://medium.com", "https://www.github.com/"} {
+		platform := "medium"
+		if strings.Contains(home, "github") {
+			platform = "github"
+		}
+		if code, _ := failure(func() error { _, err := svc.Replace(ctx, user, links(platform, home)); return err }()); code != http.StatusBadRequest {
+			t.Errorf("%s accepted", home)
+		}
+	}
+}
