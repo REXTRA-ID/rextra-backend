@@ -30,10 +30,14 @@ func upload(t *testing.T, app http.Handler, data []byte, fields map[string]strin
 	return rec, out
 }
 
-func TestPhotoHTTP(t *testing.T) {
+func TestPhotoHTTP(t *testing.T) { inBothStores(t, testPhotoHTTP) }
+
+func testPhotoHTTP(t *testing.T, store photoStore) {
 	db := testDB(t)
 	f := newAchiever(t, db, 0, 0)
-	app := router(NewService(db, nil), f.user)
+	svc := NewService(db, nil)
+	svc.photos = store
+	app := router(svc, f.user)
 
 	rec, body := call(app, http.MethodGet, "/api/v1/cv-photo", nil)
 	if rec.Code != 200 || body["data"].(map[string]any)["has_photo"] != false {

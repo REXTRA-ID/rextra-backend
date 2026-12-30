@@ -119,10 +119,23 @@ func (s *Service) SavePhoto(ctx context.Context, userID uuid.UUID, data []byte, 
 	}
 	row := entity.UserPhoto{UserID: userID, Image: img, Width: w, Height: h,
 		Formal: checks.Formal, PlainBackground: checks.PlainBackground, NotSelfie: checks.NotSelfie, UpdatedAt: s.now()}
-	err = s.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"image", "width", "height", "formal", "plain_background", "not_selfie", "updated_at"}),
-	}).Create(&row).Error
+	if s.photos != nil {
+		key, err := s.uploadPhoto(ctx, img)
+		if err != nil {
+			return PhotoInfo{}, err
+		}
+		row.Image, row.ObjectKey = nil, &key
+	}
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := tx.Omit(clause.Associations).Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"image", "object_key", "width", "height", "formal", "plain_background", "not_selfie", "updated_at"}),
+		}).Create(&row).Error
+		if err != nil || row.ObjectKey == nil {
+			return err
+		}
+		return keepPhoto(tx, *row.ObjectKey)
+	})
 	if err != nil {
 		return PhotoInfo{}, dbFailure(err)
 	}
@@ -149,15 +162,32 @@ func (s *Service) PhotoInfo(ctx context.Context, userID uuid.UUID) (PhotoInfo, e
 
 // PhotoImage returns the stored JPEG, or 404 photo_not_found.
 func (s *Service) PhotoImage(ctx context.Context, userID uuid.UUID) ([]byte, error) {
-	var p entity.UserPhoto
-	err := s.db.WithContext(ctx).Select("image").Where("user_id = ?", userID).First(&p).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, photoFailure(http.StatusNotFound, "photo_not_found", "Belum ada foto untuk CV Profesional.")
+	last := ""
+	for {
+		var p entity.UserPhoto
+		err := s.db.WithContext(ctx).Select("image", "object_key").Where("user_id = ?", userID).First(&p).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, photoFailure(http.StatusNotFound, "photo_not_found", "Belum ada foto untuk CV Profesional.")
+		}
+		if err != nil {
+			return nil, dbFailure(err)
+		}
+		if p.ObjectKey == nil {
+			return p.Image, nil
+		}
+		if s.photos == nil {
+			return nil, photoStorageFailure(errors.New("PHOTO_BUCKET is off but this photo is in Cloud Storage"))
+		}
+		img, err := s.photos.Get(ctx, *p.ObjectKey)
+		if err == nil {
+			return img, nil
+		}
+		// Replaced between the two reads: the row now names another object.
+		if !errors.Is(err, errNoObject) || last == *p.ObjectKey {
+			return nil, photoStorageFailure(err)
+		}
+		last = *p.ObjectKey
 	}
-	if err != nil {
-		return nil, dbFailure(err)
-	}
-	return p.Image, nil
 }
 
 func (s *Service) DeletePhoto(ctx context.Context, userID uuid.UUID) error {

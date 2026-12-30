@@ -102,11 +102,14 @@ func TestPreparePhotoDownscalesToJPEG(t *testing.T) {
 	}
 }
 
-func TestPhotoSaveReplaceDelete(t *testing.T) {
+func TestPhotoSaveReplaceDelete(t *testing.T) { inBothStores(t, testPhotoSaveReplaceDelete) }
+
+func testPhotoSaveReplaceDelete(t *testing.T, store photoStore) {
 	db := testDB(t)
 	f := newAchiever(t, db, 0, 0)
 	other := newAchiever(t, db, 0, 0)
 	s := NewService(db, nil)
+	s.photos = store
 	ctx := context.Background()
 
 	info, err := s.PhotoInfo(ctx, f.user)

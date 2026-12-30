@@ -7,11 +7,13 @@ import (
 )
 
 // UserPhoto is the photo for the CV Profesional: one per user, stored as a
-// re-encoded 600x800 JPEG (no EXIF) and served only to its owner. The
-// checklist answers are the user's own, kept to warn again later.
+// re-encoded 600x800 JPEG (no EXIF) and served only to its owner. The JPEG is
+// in Cloud Storage under ObjectKey, or in Image when no bucket is configured.
+// The checklist answers are the user's own, kept to warn again later.
 type UserPhoto struct {
 	UserID          uuid.UUID `json:"-" gorm:"type:uuid;primaryKey"`
-	Image           []byte    `json:"-" gorm:"type:bytea;not null"`
+	Image           []byte    `json:"-" gorm:"type:bytea"`
+	ObjectKey       *string   `json:"-" gorm:"type:text"`
 	Width           int       `json:"width" gorm:"not null"`
 	Height          int       `json:"height" gorm:"not null"`
 	Formal          bool      `json:"formal" gorm:"not null;default:false"`

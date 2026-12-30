@@ -1,6 +1,7 @@
 package cv
 
 import (
+	"context"
 	"os"
 
 	"rextra-backend/internal/middleware"
@@ -12,13 +13,15 @@ import (
 
 // InitModule needs AI_BACKEND_URL and CV_INTERNAL_KEY (same value as in
 // REXTRA-AI) to create drafts; without them creating answers 503 and the
-// other routes still work.
+// other routes still work. PHOTO_BUCKET keeps photos in Cloud Storage.
 func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware) {
 	var ai Drafter
 	if base, key := os.Getenv("AI_BACKEND_URL"), os.Getenv("CV_INTERNAL_KEY"); base != "" && key != "" {
 		ai = NewHTTPDrafter(base, key)
 	}
-	Register(server, NewController(NewService(db, ai)), mw.Authenticate(), mw.OnlyAllow("USER"), access.Guard(db))
+	svc := NewService(db, ai)
+	svc.startPhotoStorage(context.Background())
+	Register(server, NewController(svc), mw.Authenticate(), mw.OnlyAllow("USER"), access.Guard(db))
 }
 
 // Register mounts the routes. The download route is public: its signed token

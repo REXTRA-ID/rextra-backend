@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"rextra-backend/db/migrations"
 	"rextra-backend/internal/entity"
 
 	"github.com/google/uuid"
@@ -33,6 +34,7 @@ func testDB(t *testing.T) *gorm.DB {
 		&entity.UserLink{}, &entity.TokenWallet{}, &entity.TokenLedger{}, &entity.TokenGrant{}, &entity.CVDocument{}, &entity.CVJobCheck{}, &entity.UserPhoto{}); err != nil {
 		t.Fatal(err)
 	}
+	must(t, migrations.AddPhotoDeletions(db))
 	return db
 }
 

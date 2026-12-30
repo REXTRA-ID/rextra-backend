@@ -104,6 +104,7 @@ type Service struct {
 	scorer Scorer  // same
 	jobs   JobReader
 	tailor Tailor
+	photos photoStore // nil keeps photos in PostgreSQL
 	now    func() time.Time
 }
 

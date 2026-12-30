@@ -15,7 +15,8 @@ import (
 
 // App opens project with the key in the first of keyEnvs that is set. Without
 // a key it uses the default Google credentials (Cloud Run). A key of another
-// project is refused: tokens and messages would silently go nowhere.
+// project is refused: tokens and messages would silently go nowhere. An empty
+// project takes the key's own.
 func App(ctx context.Context, project string, keyEnvs ...string) (*firebase.App, error) {
 	var opts []option.ClientOption
 	for _, name := range keyEnvs {
@@ -33,7 +34,7 @@ func App(ctx context.Context, project string, keyEnvs ...string) (*firebase.App,
 		if err := json.Unmarshal(raw, &sa); err != nil {
 			return nil, errors.New(name + " is not a service account")
 		}
-		if sa.ProjectID != project {
+		if project != "" && sa.ProjectID != project {
 			return nil, fmt.Errorf("%s belongs to %q, not %q", name, sa.ProjectID, project)
 		}
 		opts = append(opts, option.WithCredentialsJSON(raw))
