@@ -51,8 +51,36 @@ Ulangi langkah 2 setiap kali `firestore.rules` berubah.
    Firestore dan Service Account Token Creator.
 4. Jalankan migrasi (`--migrate`) agar trigger terpasang.
 5. Aplikasi web dan Android (`id.rextra.student`) sudah terdaftar di
-   `rextra-environment`. Opsi Android untuk Firestore ada di
-   `lib/core/live/live_updates.dart`, terpisah dari `firebase_options.dart` yang
-   di HP memakai project login Google. Di iOS, macOS, dan Windows pembaruan
-   langsung mati sampai aplikasinya didaftarkan dan opsinya ditambahkan di sana;
+   `rextra-environment`, dan project itu menjadi project utama aplikasi di
+   `lib/firebase_options.dart`. `android/app/google-services.json` (tidak ikut
+   git) harus diunduh dari project yang sama:
+   `npx firebase-tools apps:sdkconfig ANDROID 1:1012605951105:android:8b57a29b3572867d940180 --project rextra-environment`.
+   Dengan berkas project lain, aplikasi tetap jalan tanpa notifikasi.
+   Login Google di Android memakai project lain lewat aplikasi Firebase kedua,
+   `login-google`, di `lib/core/firebase/firebase_setup.dart`. Di iOS, macOS, dan
+   Windows pembaruan langsung dan notifikasi mati sampai aplikasinya didaftarkan;
    sisanya tetap jalan.
+
+## Notifikasi HP (FCM)
+
+Tidak ada antrean. Tiap 5 detik `internal/modules/push` menghitung dari data
+sekarang apa yang perlu dikabarkan, lalu mencatatnya di `push_sent` supaya tidak
+terkirim dua kali. Hanya HP yang notifikasinya dinyalakan pengguna (`push_devices`,
+paling banyak 10 per pengguna) yang menerima.
+
+| Kabar | Kapan |
+| --- | --- |
+| Pembayaran berhasil, gagal, kedaluwarsa | begitu statusnya berubah |
+| Paket berbayar hampir berakhir | 7, 3, dan 1 hari sebelumnya, 09.00-20.00 WIB |
+| Tahap Pantau Kegiatan | sehari sebelum dan pada harinya, 09.00-20.00 WIB, digabung satu per hari |
+
+Menyalakannya:
+
+1. Aktifkan Firebase Cloud Messaging API (V1) di project.
+2. Env backend: `FCM_PROJECT_ID=<project>`, harus sama dengan project utama
+   aplikasi. `FCM_SERVICE_ACCOUNT_KEY` boleh kosong; yang dipakai lalu
+   `FIRESTORE_SERVICE_ACCOUNT_KEY`. Kosongkan `FCM_PROJECT_ID` untuk mematikan;
+   aplikasi menyembunyikan sakelarnya.
+3. Jalankan migrasi (`--migrate`).
+4. Di Cloud Run: CPU selalu aktif dan minimal satu instance, karena pengirimnya
+   berjalan di luar permintaan HTTP.
