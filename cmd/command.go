@@ -66,6 +66,9 @@ func getParams(db *gorm.DB) error {
 	}
 
 	if reset {
+		if os.Getenv("APP_MODE") != "development" {
+			return fmt.Errorf("--reset-db empties every table and only runs with APP_MODE=development")
+		}
 		if err := resetDatabase(db); err != nil {
 			return fmt.Errorf("reseting failed: %w", err)
 		}

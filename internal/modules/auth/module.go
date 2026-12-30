@@ -28,7 +28,7 @@ func InitModule(server *gin.Engine, db *gorm.DB, middleware middleware.Middlewar
 		log.Fatalf("firebase: %v", err)
 	}
 	if firebaseClient == nil {
-		log.Println("FIREBASE_SERVICE_ACCOUNT_KEY not set: Google login is disabled")
+		log.Println("no FIREBASE_SERVICE_ACCOUNT_KEY or FIREBASE_PROJECT_ID: Google login is disabled")
 	}
 
 	// Service

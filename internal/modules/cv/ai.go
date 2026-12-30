@@ -2,6 +2,7 @@ package cv
 
 import (
 	"rextra-backend/internal/entity"
+	"rextra-backend/internal/pkg/gcloud"
 
 	"bytes"
 	"context"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -186,7 +188,7 @@ type httpDrafter struct {
 // NewHTTPDrafter calls REXTRA-AI's /api/v1/cv routes with the shared
 // internal key; nothing from the user's request headers is forwarded.
 func NewHTTPDrafter(baseURL, key string) Drafter {
-	return &httpDrafter{baseURL: strings.TrimRight(baseURL, "/"), key: key, client: &http.Client{Timeout: AITimeout}}
+	return &httpDrafter{baseURL: strings.TrimRight(baseURL, "/"), key: key, client: gcloud.Client(strings.TrimRight(baseURL, "/"), os.Getenv("AI_BACKEND_AUTH") == "google", AITimeout)}
 }
 
 func (d *httpDrafter) Draft(ctx context.Context, req AIDraftRequest) (AIDraftResponse, error) {

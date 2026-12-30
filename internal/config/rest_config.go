@@ -2,8 +2,11 @@ package config
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"os/signal"
+	"syscall"
 	"time"
-	"fmt"
 	"rextra-backend/db"
 
 	"rextra-backend/internal/middleware"
@@ -160,19 +163,35 @@ func (a *planDurationPromoAdapter) GetByID(ctx context.Context, tx *gorm.DB, id 
 	}, nil
 }
 
-func (ap *RestConfig) Start() {
+// address prefers APP_PORT; Cloud Run gives PORT.
+func address() string {
 	port := os.Getenv("APP_PORT")
+	if port == "" {
+		port = os.Getenv("PORT")
+	}
 	if port == "" {
 		port = "8000"
 	}
+	return os.Getenv("APP_HOST") + ":" + port
+}
 
-	serve := fmt.Sprintf(":%s", port)
-	if host := os.Getenv("APP_HOST"); host != "" {
-		serve = fmt.Sprintf("%s:%s", host, port)
-	}
+func (ap *RestConfig) Start() {
+	srv := &http.Server{Addr: address(), Handler: ap.server}
+	stop, done := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer done()
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		<-stop.Done()
+		// Cloud Run kills the process 10 seconds after asking it to stop.
+		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	}()
 
-	if err := ap.server.Run(serve); err != nil {
+	log.Printf("[SYSTEM] REXTRA Backend is running on %s", srv.Addr)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Panicf("failed to start server: %s", err)
 	}
-	log.Printf("[SYSTEM] REXTRA Backend is running on %s", serve)
+	<-finished
 }

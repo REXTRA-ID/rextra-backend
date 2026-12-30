@@ -8,8 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
+
+	"rextra-backend/internal/pkg/gcloud"
 )
 
 const (
@@ -31,7 +34,7 @@ func NewHTTPAIClient(baseURL string, timeout time.Duration) AIClient {
 	if timeout <= 0 {
 		timeout = DefaultAITimeout
 	}
-	return &httpAIClient{baseURL: strings.TrimRight(baseURL, "/"), client: &http.Client{Timeout: timeout}}
+	return &httpAIClient{baseURL: strings.TrimRight(baseURL, "/"), client: gcloud.Client(strings.TrimRight(baseURL, "/"), os.Getenv("AI_BACKEND_AUTH") == "google", timeout)}
 }
 
 // Do sends only the Bearer token and, with a body, Content-Type: no cookies or

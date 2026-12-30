@@ -1,4 +1,22 @@
-.documentation
-.github/workflows
+.git
+.github
 .gitignore
 .dockerignore
+.documentation
+.context
+.superpowers
+docs
+node_modules
+tmp
+
+# Rahasia tidak boleh masuk ke image.
+.env*
+*service-account*.json
+*firebase-adminsdk*.json
+
+*.exe
+*.zip
+*.log
+
+# Tidak dipakai saat berjalan dan berisi email orang.
+db/seeder/data/user_data.json

@@ -10,6 +10,8 @@ import (
 
 	"io"
 
+	"rextra-backend/internal/pkg/gcloud"
+
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
 	"google.golang.org/api/option"
@@ -48,11 +50,20 @@ func New() Firebase {
 	return Firebase{App: app}
 }
 
-// OptionalAuthClient returns the Firebase auth client, or nil when
-// FIREBASE_SERVICE_ACCOUNT_KEY is not set, so local runs work without Firebase.
+// OptionalAuthClient returns the Firebase auth client, or nil when neither
+// FIREBASE_SERVICE_ACCOUNT_KEY nor FIREBASE_PROJECT_ID is set, so local runs
+// work without Firebase. On Google Cloud the project alone is enough.
 func OptionalAuthClient() (*auth.Client, error) {
 	if os.Getenv("FIREBASE_SERVICE_ACCOUNT_KEY") == "" {
-		return nil, nil
+		project := os.Getenv("FIREBASE_PROJECT_ID")
+		if project == "" {
+			return nil, nil
+		}
+		app, err := gcloud.App(context.Background(), project)
+		if err != nil {
+			return nil, err
+		}
+		return app.Auth(context.Background())
 	}
 	return New().GetClient()
 }
