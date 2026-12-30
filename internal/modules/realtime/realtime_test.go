@@ -282,6 +282,11 @@ func TestConnectRefusesAnotherProject(t *testing.T) {
 	if _, _, _, err := connect(context.Background()); err == nil || !strings.Contains(err.Error(), "rextra-b") {
 		t.Fatalf("err = %v", err)
 	}
+	// Its own key wins over the Google login key. {"project_id":"rextra-c"}
+	t.Setenv("FIRESTORE_SERVICE_ACCOUNT_KEY", "eyJwcm9qZWN0X2lkIjoicmV4dHJhLWMifQ==")
+	if _, _, _, err := connect(context.Background()); err == nil || !strings.Contains(err.Error(), "rextra-c") {
+		t.Fatalf("own key: %v", err)
+	}
 }
 
 // Against the emulator: FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST.

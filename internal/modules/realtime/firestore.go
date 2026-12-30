@@ -32,7 +32,7 @@ func (s firestoreStore) Delete(ctx context.Context, path string) error {
 var errDisabled = errors.New("FIRESTORE_PROJECT_ID not set")
 
 // connect opens Firestore and Firebase Auth for FIRESTORE_PROJECT_ID. Without
-// FIREBASE_SERVICE_ACCOUNT_KEY it uses the default Google credentials (Cloud
+// a service account key it uses the default Google credentials (Cloud
 // Run). The *_EMULATOR_HOST variables are honoured by the SDKs.
 func connect(ctx context.Context) (string, store, *auth.Client, error) {
 	project := os.Getenv("FIRESTORE_PROJECT_ID")
@@ -40,20 +40,26 @@ func connect(ctx context.Context) (string, store, *auth.Client, error) {
 		return "", nil, nil, errDisabled
 	}
 	var opts []option.ClientOption
-	if key := os.Getenv("FIREBASE_SERVICE_ACCOUNT_KEY"); key != "" {
+	// Google login may use another Firebase project, so Firestore can have its
+	// own key.
+	name := "FIRESTORE_SERVICE_ACCOUNT_KEY"
+	if os.Getenv(name) == "" {
+		name = "FIREBASE_SERVICE_ACCOUNT_KEY"
+	}
+	if key := os.Getenv(name); key != "" {
 		raw, err := base64.StdEncoding.DecodeString(key)
 		if err != nil {
-			return "", nil, nil, errors.New("FIREBASE_SERVICE_ACCOUNT_KEY is not base64")
+			return "", nil, nil, errors.New(name + " is not base64")
 		}
 		var sa struct {
 			ProjectID string `json:"project_id"`
 		}
 		if err := json.Unmarshal(raw, &sa); err != nil {
-			return "", nil, nil, errors.New("FIREBASE_SERVICE_ACCOUNT_KEY is not a service account")
+			return "", nil, nil, errors.New(name + " is not a service account")
 		}
 		// A session token signed for another project is refused by the app.
 		if sa.ProjectID != project {
-			return "", nil, nil, fmt.Errorf("service account belongs to %q, not %q", sa.ProjectID, project)
+			return "", nil, nil, fmt.Errorf("%s belongs to %q, not %q", name, sa.ProjectID, project)
 		}
 		opts = append(opts, option.WithCredentialsJSON(raw))
 	}

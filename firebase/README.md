@@ -30,7 +30,7 @@ npx firebase-tools emulators:start --project demo-rextra
 Env backend: `FIRESTORE_PROJECT_ID=demo-rextra`,
 `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085`,
 `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`, dan
-`FIREBASE_SERVICE_ACCOUNT_KEY` dikosongkan. Di dalam Docker, `127.0.0.1` adalah
+kedua `*_SERVICE_ACCOUNT_KEY` dikosongkan. Di dalam Docker, `127.0.0.1` adalah
 container itu sendiri; jalankan dengan `--network host`.
 
 Aplikasi: `flutter run --dart-define=FIREBASE_EMULATOR_HOST=127.0.0.1`
@@ -42,9 +42,14 @@ Aplikasi: `flutter run --dart-define=FIREBASE_EMULATOR_HOST=127.0.0.1`
    tidak bisa diganti setelah dibuat.
 2. Pasang aturan: `npx firebase-tools deploy --only firestore:rules --project <project>`.
 3. Env backend: `FIRESTORE_PROJECT_ID=<project>` dan
-   `FIREBASE_SERVICE_ACCOUNT_KEY` (base64) dari project yang sama. Di Cloud Run
-   kuncinya boleh kosong; akun layanannya perlu akses Firestore dan
-   Service Account Token Creator.
+   `FIRESTORE_SERVICE_ACCOUNT_KEY` (base64) dari project yang sama. Jangan ganti
+   `FIREBASE_SERVICE_ACCOUNT_KEY`: itu untuk login Google dan project-nya bisa
+   berbeda. Di Cloud Run kedua kunci boleh kosong; akun layanannya perlu akses
+   Firestore dan Service Account Token Creator.
 4. Jalankan migrasi (`--migrate`) agar trigger terpasang.
-5. `firebase_options.dart` di aplikasi harus memakai project yang sama. Kalau
-   berbeda, pembaruan langsung mati dan sisanya tetap jalan.
+5. Aplikasi web sudah memakai `rextra-environment`. Di Android, iOS, macOS, dan
+   Windows, `firebase_options.dart` masih memakai project login Google, jadi
+   pembaruan langsung mati di sana dan sisanya tetap jalan. Untuk
+   menyalakannya: daftarkan aplikasinya di project Firestore, lalu beri
+   `_app()` di `lib/core/live/live_updates.dart` opsi tersendiri. Jangan
+   mengganti opsi utama, karena login Google memakainya.
