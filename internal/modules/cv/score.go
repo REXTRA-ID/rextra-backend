@@ -65,6 +65,7 @@ type Report struct {
 	ReviewsLeft int         `json:"reviews_left"`
 	ReviewLimit int         `json:"review_limit"`
 	ReviewedAt  *time.Time  `json:"reviewed_at"`
+	Language    string      `json:"language"` // of the CV; empty for an activity
 }
 
 // Keywords are the hard skills and tools Kamus Karier lists for the position.
@@ -146,9 +147,11 @@ func Check(doc *entity.CVDocument, layout Layout, k Keywords) Report {
 			known[key] = true
 		}
 	}
-	return newReport(doc.Review, doc.ReviewsUsed, MaxReviews,
+	r := newReport(doc.Review, doc.ReviewsUsed, MaxReviews,
 		checkATS(c, layout), checkContact(c), checkSummary(c, findings, known),
 		checkExperience(c, findings, known), checkKeywords(c, k), checkSkillProof(c), checkEducationQuality(c))
+	r.Language = doc.Language
+	return r
 }
 
 func newReport(review *entity.CVReview, used, limit int, criteria ...Criterion) Report {

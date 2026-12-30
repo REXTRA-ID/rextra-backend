@@ -56,6 +56,15 @@ func TestCheckGoodCV(t *testing.T) {
 	}
 }
 
+// The app tells the user to check a suggestion that is a translation.
+func TestReportNamesTheLanguage(t *testing.T) {
+	doc := goodDoc()
+	doc.Language = "en"
+	if r := Check(doc, Layout{}, Keywords{}); r.Language != "en" {
+		t.Fatalf("language = %q", r.Language)
+	}
+}
+
 func TestCheckWithoutReviewDoesNotCallWritingGood(t *testing.T) {
 	r := Check(goodDoc(), Layout{}, Keywords{})
 	for _, key := range []string{"summary", "experience", "keywords"} {
