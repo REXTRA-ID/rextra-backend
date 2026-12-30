@@ -49,9 +49,13 @@ func mentionsAny(text string, names []string) bool {
 
 // sentenceWith is the sentence of text that names the skill, or "".
 func sentenceWith(text string, names []string) string {
+	return sentenceWhere(text, func(s string) bool { return mentionsAny(s, names) })
+}
+
+func sentenceWhere(text string, match func(string) bool) string {
 	for _, line := range strings.Split(text, "\n") {
 		for _, s := range sentenceBreak.Split(line, -1) {
-			if mentionsAny(s, names) {
+			if match(s) {
 				return shorten(strings.TrimSpace(s))
 			}
 		}

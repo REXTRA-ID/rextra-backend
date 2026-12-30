@@ -26,6 +26,8 @@ func FindProfession(db *gorm.DB, position string) (int64, string, error) {
 	return id, name, nil
 }
 
-// SkillSentence is the sentence of text that names the skill by any of its
-// known names, or "".
-func SkillSentence(text, skill string) string { return sentenceWith(text, []string{skill}) }
+// SkillSentence is the sentence of text that names the skill, or "". It
+// recognises a skill the way the CV score does.
+func SkillSentence(text, skill string) string {
+	return sentenceWhere(text, func(s string) bool { return mentionsKeyword(s, skill) })
+}
