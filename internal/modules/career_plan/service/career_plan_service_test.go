@@ -31,7 +31,7 @@ func testDB(t *testing.T) *gorm.DB {
 	if err := db.Exec(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&entity.User{}, &entity.CareerPlan{}); err != nil {
+	if err := db.AutoMigrate(&entity.User{}, &entity.CareerPlan{}, &entity.CareerPlanStep{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -136,11 +136,11 @@ func TestCareerPlanRejectsInvalidInput(t *testing.T) {
 	user := newUser(t, db)
 	cases := map[string]func(r *dto_request.CareerPlanRequest){
 		"no name":        func(r *dto_request.CareerPlanRequest) { r.Name = "  " },
-		"bad level":      func(r *dto_request.CareerPlanRequest) { r.Level = "SMA" },
+		"bad level":      func(r *dto_request.CareerPlanRequest) { r.Level = "TK" },
 		"bad term":       func(r *dto_request.CareerPlanRequest) { r.GoalTerm = "forever" },
 		"bad year":       func(r *dto_request.CareerPlanRequest) { r.GraduationYear = 1800 },
 		"no target":      func(r *dto_request.CareerPlanRequest) { r.TargetPositions = []string{" "} },
-		"too many items": func(r *dto_request.CareerPlanRequest) { r.Skills = strings.Split("a,b,c,d,e,f,g,h,i,j,k", ",") },
+		"too many items": func(r *dto_request.CareerPlanRequest) { r.Industries = strings.Split("a,b,c,d,e,f,g,h,i,j,k", ",") },
 		"item too long":  func(r *dto_request.CareerPlanRequest) { r.Industries = []string{strings.Repeat("x", 61)} },
 	}
 	for name, mutate := range cases {

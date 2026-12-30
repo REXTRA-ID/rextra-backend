@@ -17,6 +17,12 @@ type (
 		Get(ctx *gin.Context)
 		Update(ctx *gin.Context)
 		Delete(ctx *gin.Context)
+		Options(ctx *gin.Context)
+		Roadmap(ctx *gin.Context)
+		AddStep(ctx *gin.Context)
+		SuggestSteps(ctx *gin.Context)
+		UpdateStep(ctx *gin.Context)
+		DeleteStep(ctx *gin.Context)
 	}
 	careerPlanController struct{ service service.CareerPlanService }
 )

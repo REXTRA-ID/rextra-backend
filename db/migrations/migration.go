@@ -23,7 +23,7 @@ func Migrate(db *gorm.DB) error {
 		&entity.KenaliDiriHistory{},
 		&entity.SessionToken{},
 		&entity.Persona{},
-		&entity.CareerPlan{},
+		&entity.CareerPlan{}, &entity.CareerPlanStep{},
 		&entity.UserEducation{}, &entity.EducationLog{},
 		&entity.PortfolioSemester{},
 		&entity.PortfolioActivity{},

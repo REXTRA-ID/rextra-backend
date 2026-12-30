@@ -483,31 +483,15 @@ func (r Report) internalScore() int {
 	return int(total/float64(weight)*100 + 0.5)
 }
 
-// keywords finds the profession whose name or alias the position contains,
-// preferring the longest: "Backend Engineer Intern" is a Backend Engineer.
+// keywords are the required skills of the profession the position names.
 func (s *Service) keywords(ctx context.Context, position string) (Keywords, error) {
 	db := s.db.WithContext(ctx)
-	var names []struct {
-		ID    int64
-		Name  string
-		Label string
+	id, name, err := FindProfession(db, position)
+	out := Keywords{Profession: name}
+	if err != nil || name == "" {
+		return out, err
 	}
-	if err := db.Raw(`SELECT id, name, name AS label FROM professions
-		UNION ALL SELECT p.id, p.name, a.alias_name FROM profession_aliases a JOIN professions p ON p.id = a.profession_id
-		ORDER BY id, label`).Scan(&names).Error; err != nil {
-		return Keywords{}, err
-	}
-	var id int64
-	out, best := Keywords{}, 0
-	for _, n := range names {
-		if len(n.Label) > best && mentions(position, n.Label) {
-			id, out.Profession, best = n.ID, n.Name, len(n.Label)
-		}
-	}
-	if best == 0 {
-		return out, nil
-	}
-	err := db.Raw(`SELECT name FROM (
+	err = db.Raw(`SELECT name FROM (
 		SELECT s.name FROM profession_skill_rels r JOIN skills s ON s.id = r.skill_id
 			WHERE r.profession_id = ? AND r.skill_type = 'hard' AND r.priority = 'wajib'
 		UNION SELECT t.name FROM profession_tool_rels r JOIN tools t ON t.id = r.tool_id

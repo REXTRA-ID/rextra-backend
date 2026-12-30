@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	dto_request "rextra-backend/internal/dto/request"
@@ -21,12 +22,13 @@ import (
 const (
 	maxPlansPerUser = 10
 	maxListItems    = 10
+	maxSkills       = 30 // one profession alone lists up to 12
 	maxItemRunes    = 60
 	maxTextRunes    = 100
 )
 
 var (
-	validLevels    = map[string]bool{"D3": true, "D4": true, "S1": true, "S2": true, "S3": true}
+	validLevels    = map[string]bool{"SMA": true, "SMK": true, "D3": true, "D4": true, "S1": true, "S2": true, "S3": true}
 	validGoalTerms = map[string]bool{"short": true, "medium": true, "long": true}
 )
 
@@ -37,19 +39,31 @@ type (
 		Get(ctx context.Context, userID, id string) (dto_response.CareerPlan, error)
 		Update(ctx context.Context, userID, id string, req dto_request.CareerPlanRequest) (dto_response.CareerPlan, error)
 		Delete(ctx context.Context, userID, id string) error
+
+		Options(ctx context.Context) ([]ProfessionOption, error)
+		Roadmap(ctx context.Context, userID, id string) (Roadmap, error)
+		SuggestSteps(ctx context.Context, userID, id string) (int, error)
+		AddStep(ctx context.Context, userID, id string, req StepRequest) (Step, error)
+		UpdateStep(ctx context.Context, userID, id, stepID string, req StepRequest) (Step, error)
+		DeleteStep(ctx context.Context, userID, id, stepID string) error
 	}
 
-	careerPlanService struct{ db *gorm.DB }
+	careerPlanService struct {
+		db  *gorm.DB
+		now func() time.Time
+	}
 )
 
-func NewCareerPlan(db *gorm.DB) CareerPlanService { return &careerPlanService{db: db} }
+func NewCareerPlan(db *gorm.DB) CareerPlanService {
+	return &careerPlanService{db: db, now: func() time.Time { return time.Now().In(jakarta) }}
+}
 
 func invalid(format string, a ...any) error {
 	return myerror.InvalidRequest(fmt.Errorf(format, a...))
 }
 
 // cleanList trims entries, drops blanks and duplicates, and enforces limits.
-func cleanList(field string, in []string) ([]string, error) {
+func cleanList(field string, in []string, limit int) ([]string, error) {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, raw := range in {
@@ -63,8 +77,8 @@ func cleanList(field string, in []string) ([]string, error) {
 		seen[strings.ToLower(v)] = true
 		out = append(out, v)
 	}
-	if len(out) > maxListItems {
-		return nil, invalid("%s: at most %d entries", field, maxListItems)
+	if len(out) > limit {
+		return nil, invalid("%s: at most %d entries", field, limit)
 	}
 	return out, nil
 }
@@ -102,7 +116,7 @@ func applyRequest(plan *entity.CareerPlan, req dto_request.CareerPlanRequest) er
 	}
 	level := strings.ToUpper(strings.TrimSpace(req.Level))
 	if !validLevels[level] {
-		return invalid("level: must be one of D3, D4, S1, S2, S3")
+		return invalid("level: must be one of SMA, SMK, D3, D4, S1, S2, S3")
 	}
 	plan.Level = level
 	if req.GraduationYear < 1990 || req.GraduationYear > 2100 {
@@ -125,7 +139,11 @@ func applyRequest(plan *entity.CareerPlan, req dto_request.CareerPlanRequest) er
 		{"industries", req.Industries, &plan.Industries},
 	}
 	for _, l := range lists {
-		cleaned, err := cleanList(l.name, l.in)
+		limit := maxListItems
+		if l.name == "skills" {
+			limit = maxSkills
+		}
+		cleaned, err := cleanList(l.name, l.in, limit)
 		if err != nil {
 			return err
 		}
@@ -232,7 +250,13 @@ func (s *careerPlanService) Delete(ctx context.Context, userID, id string) error
 	if err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Delete(&plan).Error; err != nil {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("plan_id = ?", plan.ID).Delete(&entity.CareerPlanStep{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&plan).Error
+	})
+	if err != nil {
 		return myerror.DatabaseError(err)
 	}
 	return nil
