@@ -18,6 +18,7 @@ func ServeAuth(app *gin.Engine, authcontroller controller.AuthController, middle
 		routes.POST("/change", authcontroller.ChangePassword)
 		routes.GET("/me", middleware.Authenticate(), authcontroller.Me)
 		routes.PUT("/me/study", middleware.Authenticate(), authcontroller.UpdateStudy)
+		routes.PUT("/me/birth-date", middleware.Authenticate(), authcontroller.SetBirthDate)
 		routes.DELETE("/logout", middleware.Authenticate(), authcontroller.Logout)
 
 		routes.POST("/google", authcontroller.LoginWithGoogle)

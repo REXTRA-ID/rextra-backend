@@ -46,6 +46,7 @@ type (
 		ChangePassword(ctx context.Context, req dto_request.ChangePasswordRequest) error
 		GetMe(ctx context.Context, userId string) (dto_response.GetMe, error)
 		UpdateStudy(ctx context.Context, userId string, req dto_request.UpdateStudyRequest) (dto_response.GetMe, error)
+		SetBirthDate(ctx context.Context, userId string, req dto_request.SetBirthDateRequest) (dto_response.GetMe, error)
 		SendVerificationEmail(ctx context.Context, email string) error
 		Logout(ctx context.Context, req dto_request.LogoutRequest) error
 		LoginWithGoogle(ctx context.Context, idToken string) (dto_response.LoginResponse, error)
@@ -156,10 +157,15 @@ func registerUser(req dto_request.RegisterRequest, passwordHash string) (entity.
 	if req.Semester != nil && !validSemester(*req.Semester) {
 		return entity.User{}, myerror.InvalidRequest(errors.New("semester: must be between 1 and 14"))
 	}
+	born, err := parseBirthDate(req.BirthDate, time.Now())
+	if err != nil {
+		return entity.User{}, myerror.InvalidRequest(err)
+	}
 	return entity.User{
 		Fullname:    req.Fullname,
 		Email:       req.Email,
 		Password:    passwordHash,
+		BirthDate:   born,
 		PhoneNumber: req.PhoneNumber,
 		Institution: institution,
 		Semester:    req.Semester,

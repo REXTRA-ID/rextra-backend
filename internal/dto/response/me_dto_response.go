@@ -20,5 +20,9 @@ type (
 		Major       string `json:"major"`
 		// False while the app still has to ask for study data.
 		StudyComplete bool `json:"study_complete"`
+
+		BirthDate string `json:"birth_date"` // YYYY-MM-DD, "" when unknown
+		// allowed | birth_date_required | age_restricted
+		AIAccess string `json:"ai_access"`
 	}
 )

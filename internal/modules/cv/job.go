@@ -160,6 +160,9 @@ func (s *Service) CheckJob(ctx context.Context, userID, docID uuid.UUID, req Job
 	} else if check != nil {
 		return s.JobFit(ctx, userID, docID, check.ID, 0)
 	}
+	if err := s.adultOnly(ctx, userID); err != nil {
+		return JobFit{}, err
+	}
 	if s.jobs == nil {
 		return JobFit{}, Failure{Status: http.StatusServiceUnavailable, Code: "cv_unavailable", Message: "Cek lowongan belum tersedia."}
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	dto_request "rextra-backend/internal/dto/request"
@@ -79,6 +80,10 @@ func checkStudy(req dto_request.UpdateStudyRequest) error {
 func validSemester(n int) bool { return n >= 1 && n <= 14 }
 
 func meOf(user entity.User) dto_response.GetMe {
+	born := ""
+	if user.BirthDate != nil {
+		born = user.BirthDate.Format(time.DateOnly)
+	}
 	return dto_response.GetMe{PersonalInfo: dto_response.PersonalInfo{
 		ID:            user.ID.String(),
 		Fullname:      user.Fullname,
@@ -92,5 +97,7 @@ func meOf(user entity.User) dto_response.GetMe {
 		Grade:         user.Grade,
 		Major:         user.Major,
 		StudyComplete: user.StudyComplete(),
+		BirthDate:     born,
+		AIAccess:      string(user.AIAccess(time.Now())),
 	}}
 }

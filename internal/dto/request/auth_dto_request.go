@@ -10,6 +10,11 @@ type (
 		Institution string `json:"institution"`
 		Semester    *int   `json:"semester"`
 		StudyStatus string `json:"study_status"` // siswa | mahasiswa
+		BirthDate   string `json:"birth_date"`   // YYYY-MM-DD
+	}
+
+	SetBirthDateRequest struct {
+		BirthDate string `json:"birth_date"` // YYYY-MM-DD
 	}
 
 	// UpdateStudyRequest replaces the whole study profile: semester belongs to

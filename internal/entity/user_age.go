@@ -1,0 +1,37 @@
+package entity
+
+import "time"
+
+// AIMinAge is the age Google's Gemini API terms ask for (decided 30-12-2026).
+// REXTRA-AI has the same rule for Kenali Diri: app/core/age.py.
+const AIMinAge = 18
+
+// AIAccess says whether a user may use features that call the AI provider.
+type AIAccess string
+
+const (
+	AIAllowed           AIAccess = "allowed"
+	AIBirthDateRequired AIAccess = "birth_date_required"
+	AIAgeRestricted     AIAccess = "age_restricted"
+)
+
+var wib = time.FixedZone("WIB", 7*3600)
+
+// Today is the calendar date in Jakarta, as midnight UTC.
+func Today(now time.Time) time.Time {
+	y, m, d := now.In(wib).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// AIAccess compares the 18th birthday with today. Someone born on 29 February
+// turns 18 on 1 March in a year without that day.
+func (u *User) AIAccess(now time.Time) AIAccess {
+	if u.BirthDate == nil {
+		return AIBirthDateRequired
+	}
+	y, m, d := u.BirthDate.Date()
+	if time.Date(y+AIMinAge, m, d, 0, 0, 0, 0, time.UTC).After(Today(now)) {
+		return AIAgeRestricted
+	}
+	return AIAllowed
+}

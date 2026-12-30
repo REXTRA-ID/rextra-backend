@@ -553,6 +553,9 @@ func (s *Service) Review(ctx context.Context, userID, id uuid.UUID) (Report, err
 	if err != nil {
 		return Report{}, err
 	}
+	if err := s.adultOnly(ctx, userID); err != nil {
+		return Report{}, err
+	}
 	if s.scorer == nil {
 		return Report{}, Failure{Status: http.StatusServiceUnavailable, Code: "cv_unavailable", Message: "Penilaian AI belum tersedia."}
 	}

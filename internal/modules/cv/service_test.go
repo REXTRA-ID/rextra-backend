@@ -36,6 +36,9 @@ func testDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+// adult is old enough for the AI features.
+var adult = time.Date(2000, 1, 2, 0, 0, 0, 0, time.UTC)
+
 type fixture struct {
 	db   *gorm.DB
 	user uuid.UUID
@@ -44,7 +47,7 @@ type fixture struct {
 // newAchiever makes a user with an Achiever persona, n activities and a wallet.
 func newAchiever(t *testing.T, db *gorm.DB, activities int, balance int64) fixture {
 	t.Helper()
-	u := entity.User{ID: uuid.New(), Fullname: "Sari Uji", Email: uuid.NewString() + "@example.com", Password: "x", PhoneNumber: "081234", Role: entity.RoleUser}
+	u := entity.User{ID: uuid.New(), Fullname: "Sari Uji", Email: uuid.NewString() + "@example.com", Password: "x", PhoneNumber: "081234", Role: entity.RoleUser, BirthDate: &adult}
 	must(t, db.Create(&u).Error)
 	must(t, db.Create(&entity.Persona{UserID: u.ID, PersonaType: entity.Achiever}).Error)
 	sem := entity.PortfolioSemester{UserID: u.ID, Semester: 5, Status: "ongoing"}

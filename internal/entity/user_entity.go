@@ -1,6 +1,8 @@
 package entity
 
 import (
+	"time"
+
 	"github.com/google/uuid"
 )
 
@@ -36,6 +38,8 @@ type User struct {
 	SchoolType      string    `json:"school_type" gorm:"size:10;default:'';not null"`
 	Grade           *int      `json:"grade"`
 	Major           string    `json:"major" gorm:"size:100;default:'';not null"`
+	// BirthDate is set once by the user; nil until then. See user_age.go.
+	BirthDate *time.Time `json:"-" gorm:"type:date"`
 
 	Membership *Memberships `json:"membership,omitempty" gorm:"foreignKey:UserID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
 }

@@ -257,6 +257,9 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 	} else if doc != nil {
 		return doc, false, nil
 	}
+	if err := s.adultOnly(ctx, userID); err != nil {
+		return nil, false, err
+	}
 
 	var persona entity.Persona
 	if err := db.Where("user_id = ?", userID).First(&persona).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {

@@ -250,6 +250,9 @@ func (s *Service) TailorJob(ctx context.Context, userID, docID, checkID uuid.UUI
 	if err != nil {
 		return nil, false, err
 	}
+	if err := s.adultOnly(ctx, userID); err != nil {
+		return nil, false, err
+	}
 	if doc.Job != nil && doc.Job.CheckID == checkID {
 		return nil, false, Failure{Status: http.StatusConflict, Code: "already_version", Message: "CV ini sudah dibuat untuk lowongan itu."}
 	}
