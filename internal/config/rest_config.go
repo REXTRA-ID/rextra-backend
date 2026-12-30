@@ -14,6 +14,7 @@ import (
 	"rextra-backend/internal/modules/checkout"
 	"rextra-backend/internal/modules/entitlement"
 	"rextra-backend/internal/modules/feature"
+	"rextra-backend/internal/modules/jejak_studi"
 	jelajahprofesi "rextra-backend/internal/modules/jelajah_profesi"
 	kenalidiri "rextra-backend/internal/modules/kenali_diri"
 	"rextra-backend/internal/modules/membership"
@@ -117,6 +118,7 @@ func NewRest() RestConfig {
 	var exportService export.ExportService = export.New()
 	persona.InitModule(server, db, middleware)
 	career_plan.InitModule(server, db, middleware)
+	jejak_studi.InitModule(server, db, middleware)
 	portfolio.InitModule(server, db, middleware)
 	profile_link.InitModule(server, db, middleware)
 	cv.InitModule(server, db, middleware)

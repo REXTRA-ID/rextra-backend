@@ -451,6 +451,10 @@ func checkEducationQuality(c *entity.CVContent) Criterion {
 		for _, f := range []struct{ name, value string }{
 			{"nama institusi", e.Institution}, {"program studi", e.Program}, {"tanggal mulai", e.Start}, {"tanggal lulus", e.End},
 		} {
+			// Kurikulum Merdeka has no majors, so SMA/MA may leave it empty.
+			if f.name == "program studi" && strings.HasPrefix(e.Level, "SMA") {
+				continue
+			}
 			if strings.TrimSpace(f.value) == "" {
 				missing = append(missing, f.name)
 			}

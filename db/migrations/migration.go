@@ -24,6 +24,7 @@ func Migrate(db *gorm.DB) error {
 		&entity.SessionToken{},
 		&entity.Persona{},
 		&entity.CareerPlan{},
+		&entity.UserEducation{}, &entity.EducationLog{},
 		&entity.PortfolioSemester{},
 		&entity.PortfolioActivity{},
 		&entity.UserLink{},

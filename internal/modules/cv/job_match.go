@@ -206,6 +206,9 @@ func matchEducation(it *JobItem, c *entity.CVContent) {
 		}
 		if e.Ongoing && !forStudents.MatchString(it.Quote) {
 			it.Hint = "Kamu masih kuliah. Periksa apakah lowongan ini menerima mahasiswa."
+			if degreeRank(e.Level) == 1 {
+				it.Hint = "Kamu masih sekolah. Periksa apakah lowongan ini menerima siswa."
+			}
 			continue
 		}
 		it.Status, it.Source, it.Hint = JobInCV, "Pendidikan", ""
