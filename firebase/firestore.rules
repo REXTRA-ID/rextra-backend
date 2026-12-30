@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Hanya backend yang menulis (Admin SDK melewati aturan ini). Pengguna hanya
+// membaca dokumen miliknya; selain itu semuanya ditolak.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+    match /users/{userId}/live/{document} {
+      allow read: if isOwner(userId);
+    }
+    match /users/{userId}/payments/{transactionId} {
+      allow read: if isOwner(userId);
+    }
+  }
+}

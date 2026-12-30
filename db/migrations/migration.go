@@ -153,5 +153,10 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	mylog.Infof("Adding realtime outbox...")
+	if err := AddRealtimeOutbox(db); err != nil {
+		return err
+	}
+
 	return nil
 }
