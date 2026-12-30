@@ -61,6 +61,7 @@ type (
 		CatalogFilters(ctx context.Context) (dto_response.ExplorationCatalogFilters, error)
 		Catalog(ctx context.Context, userID string, q dto_request.ExplorationCatalogQuery) (dto_response.ExplorationCatalogPage, error)
 		CatalogItem(ctx context.Context, userID, id string) (dto_response.ExplorationCatalogItem, error)
+		Recommendations(ctx context.Context, userID string) (dto_response.ExplorationRecommendations, error)
 	}
 	explorationService struct {
 		db  *gorm.DB

@@ -124,3 +124,10 @@ func (c *ExplorationController) CatalogItem(ctx *gin.Context) {
 		send(ctx, "get catalog item", data, err)
 	}
 }
+
+func (c *ExplorationController) Recommendations(ctx *gin.Context) {
+	if uid, ok := userID(ctx); ok {
+		data, err := c.service.Recommendations(ctx, uid)
+		send(ctx, "get recommendations", data, err)
+	}
+}

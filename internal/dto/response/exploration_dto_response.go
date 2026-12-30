@@ -85,3 +85,21 @@ type ExplorationCatalogPage struct {
 	Page    int                      `json:"page"`
 	HasMore bool                     `json:"has_more"`
 }
+
+// ExplorationRecommendation is an open catalog item that names a skill the
+// user's portfolio does not show yet, or one of their target positions.
+type ExplorationRecommendation struct {
+	ExplorationCatalogItem
+	Skills    []string `json:"skills"`
+	Positions []string `json:"positions"`
+}
+
+// ExplorationRecommendations explains itself: without a plan, or with
+// positions Kamus Karier does not know, there is little to match on.
+type ExplorationRecommendations struct {
+	HasPlan          bool                        `json:"has_plan"`
+	Positions        []string                    `json:"positions"`
+	UnknownPositions []string                    `json:"unknown_positions"`
+	MissingSkills    []string                    `json:"missing_skills"`
+	Items            []ExplorationRecommendation `json:"items"`
+}

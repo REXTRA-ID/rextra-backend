@@ -405,6 +405,30 @@ func (s *careerPlanService) DeleteStep(ctx context.Context, userID, id, stepID s
 	})
 }
 
+// Gaps compares every target position of the user's plans with their
+// portfolio, each position once and the newest plan first. hasPlan tells an
+// empty result apart from having no plan at all.
+func Gaps(db *gorm.DB, userID uuid.UUID) (out []Target, hasPlan bool, err error) {
+	var plans []entity.CareerPlan
+	if err := db.Where("user_id = ?", userID).Order("updated_at DESC").Find(&plans).Error; err != nil {
+		return nil, false, err
+	}
+	seen := map[string]bool{}
+	for _, plan := range plans {
+		list, err := targets(db, plan, nil)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, t := range list {
+			if key := strings.ToLower(t.Position); !seen[key] {
+				seen[key] = true
+				out = append(out, t)
+			}
+		}
+	}
+	return out, len(plans) > 0, nil
+}
+
 // NeededSkills maps each skill (lower case) that the user's plans call for to
 // the target positions that need it.
 func NeededSkills(db *gorm.DB, userID uuid.UUID) (map[string][]string, error) {

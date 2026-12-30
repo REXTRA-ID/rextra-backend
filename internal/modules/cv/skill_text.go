@@ -1,6 +1,8 @@
 package cv
 
 import (
+	"database/sql"
+	"slices"
 	"strings"
 
 	"rextra-backend/internal/entity"
@@ -30,6 +32,20 @@ func FindProfession(db *gorm.DB, position string) (int64, string, error) {
 		}
 	}
 	return id, name, nil
+}
+
+// ProfessionLabels are the names a profession goes by in Kamus Karier.
+func ProfessionLabels(db *gorm.DB, profession string) ([]string, error) {
+	labels := []string{}
+	err := db.Raw(`SELECT name FROM professions WHERE name = @name
+		UNION SELECT a.alias_name FROM profession_aliases a JOIN professions p ON p.id = a.profession_id WHERE p.name = @name
+		ORDER BY 1`, sql.Named("name", profession)).Scan(&labels).Error
+	return labels, err
+}
+
+// Names says whether text contains one of the labels as whole words.
+func Names(text string, labels []string) bool {
+	return slices.ContainsFunc(labels, func(l string) bool { return mentions(text, l) })
 }
 
 // SkillSentence is the sentence of text that names the skill, or "". It

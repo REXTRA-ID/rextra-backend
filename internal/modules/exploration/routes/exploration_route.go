@@ -19,6 +19,7 @@ func ServeExploration(app *gin.Engine, c *controller.ExplorationController, m mi
 		r.POST("/activities/:id/portfolio", c.SaveToPortfolio)
 		r.GET("/catalog/filters", c.CatalogFilters)
 		r.GET("/catalog", c.Catalog)
+		r.GET("/recommendations", c.Recommendations)
 		r.GET("/catalog/:id", c.CatalogItem)
 	}
 }
