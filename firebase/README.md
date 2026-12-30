@@ -38,6 +38,9 @@ Aplikasi: `flutter run --dart-define=FIREBASE_EMULATOR_HOST=127.0.0.1`
 
 ## Project asli
 
+Di `rextra-environment`, langkah 1 dan 2 sudah selesai (30 Desember 2026).
+Ulangi langkah 2 setiap kali `firestore.rules` berubah.
+
 1. Firestore Console: buat database `(default)` mode production. Lokasinya
    tidak bisa diganti setelah dibuat.
 2. Pasang aturan: `npx firebase-tools deploy --only firestore:rules --project <project>`.
@@ -47,9 +50,9 @@ Aplikasi: `flutter run --dart-define=FIREBASE_EMULATOR_HOST=127.0.0.1`
    berbeda. Di Cloud Run kedua kunci boleh kosong; akun layanannya perlu akses
    Firestore dan Service Account Token Creator.
 4. Jalankan migrasi (`--migrate`) agar trigger terpasang.
-5. Aplikasi web sudah memakai `rextra-environment`. Di Android, iOS, macOS, dan
-   Windows, `firebase_options.dart` masih memakai project login Google, jadi
-   pembaruan langsung mati di sana dan sisanya tetap jalan. Untuk
-   menyalakannya: daftarkan aplikasinya di project Firestore, lalu beri
-   `_app()` di `lib/core/live/live_updates.dart` opsi tersendiri. Jangan
-   mengganti opsi utama, karena login Google memakainya.
+5. Aplikasi web dan Android (`id.rextra.student`) sudah terdaftar di
+   `rextra-environment`. Opsi Android untuk Firestore ada di
+   `lib/core/live/live_updates.dart`, terpisah dari `firebase_options.dart` yang
+   di HP memakai project login Google. Di iOS, macOS, dan Windows pembaruan
+   langsung mati sampai aplikasinya didaftarkan dan opsinya ditambahkan di sana;
+   sisanya tetap jalan.
