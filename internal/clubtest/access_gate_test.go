@@ -14,6 +14,7 @@ import (
 	"rextra-backend/internal/middleware"
 	"rextra-backend/internal/modules/access"
 	actionRepo "rextra-backend/internal/modules/action_category/repository"
+	actionSvc "rextra-backend/internal/modules/action_category/service"
 	"rextra-backend/internal/modules/career_plan"
 	careerprofile "rextra-backend/internal/modules/career_profile"
 	"rextra-backend/internal/modules/cv"
@@ -21,6 +22,7 @@ import (
 	entSvc "rextra-backend/internal/modules/entitlement/service"
 	"rextra-backend/internal/modules/exploration"
 	featureRepo "rextra-backend/internal/modules/feature/repository"
+	featureSvc "rextra-backend/internal/modules/feature/service"
 	"rextra-backend/internal/modules/portfolio_profile"
 	myjwt "rextra-backend/internal/pkg/jwt"
 
@@ -41,10 +43,6 @@ func entitle(t *testing.T, db *gorm.DB, key string, r entity.RestrictionType, en
 	e := entity.Entitlement{Key: key, Name: "Uji", Level: entity.EntitlementLevelFeature, FeatureID: f.ID, ActionCategoryID: action.ID,
 		RestrictionType: r, Enforced: enforced}
 	must(t, db.Create(&e).Error)
-	for _, name := range plans {
-		d := activeDurations(plan(t, db, name))[1]
-		must(t, db.Create(&entity.DurationAccessMapping{PlanDurationID: d.ID, EntitlementID: e.ID, EntitlementKey: key, EntitlementName: "Uji", UsageLimit: 3}).Error)
-	}
 	t.Cleanup(func() {
 		db.Exec("DELETE FROM user_entitlement_quotas WHERE entitlement_id = ?", e.ID)
 		db.Exec("DELETE FROM duration_access_mappings WHERE entitlement_id = ?", e.ID)
@@ -52,6 +50,10 @@ func entitle(t *testing.T, db *gorm.DB, key string, r entity.RestrictionType, en
 		db.Exec("DELETE FROM features WHERE id = ?", f.ID)
 		db.Exec("DELETE FROM action_categories WHERE id = ?", action.ID)
 	})
+	for _, name := range plans {
+		d := activeDurations(plan(t, db, name))[1]
+		must(t, db.Create(&entity.DurationAccessMapping{PlanDurationID: d.ID, EntitlementID: e.ID, EntitlementKey: key, EntitlementName: "Uji", UsageLimit: 3}).Error)
+	}
 	return e
 }
 
@@ -110,6 +112,89 @@ func TestEnforcedFeatureNeedsAMappedPlan(t *testing.T) {
 	entitle(t, db, access.ActivityReview, entity.RestrictionLocked, true, "Plus")
 	if st := check(t, db, plus, access.ActivityReview); st.Allowed || len(st.Plans) != 0 || st.Message != "Penilaian AI untuk kegiatan belum dibuka untuk paketmu." {
 		t.Errorf("locked: %+v", st)
+	}
+}
+
+// Standard dan Starter bukan paket yang dijual, tetapi admin tetap bisa
+// memetakannya. Yang belum atau tidak lagi berlangganan setara Standard.
+func TestFreePlansCanBeMapped(t *testing.T) {
+	db := setup(t)
+	nobody, standard, starter, ended, basic := newUser(t, db), standardUser(t, db), standardUser(t, db), standardUser(t, db), standardUser(t, db)
+	must(t, db.Create(&entity.Persona{UserID: starter.ID}).Error)
+	t.Cleanup(func() { db.Exec("DELETE FROM personas WHERE user_id = ?", starter.ID) })
+	must(t, newMembershipService(db).ClaimStarter(context.Background(), starter.ID.String()))
+	pay(t, db, ended, "Plus", 1, entity.ChangeTypeNewPurchase, 0)
+	must(t, db.Model(&entity.Memberships{}).Where("user_id = ?", ended.ID).Update("expired_at", time.Now().Add(-time.Hour)).Error)
+	pay(t, db, basic, "Basic", 1, entity.ChangeTypeNewPurchase, 0)
+
+	// Data awal tidak memberi Standard durasi; admin menambahkannya dulu.
+	d := entity.PlanDuration{PlanID: plan(t, db, "Standard").ID, DurationMonths: 1, IsActive: true}
+	must(t, db.Create(&d).Error)
+	t.Cleanup(func() { db.Exec("DELETE FROM plan_durations WHERE id = ?", d.ID) })
+	entitle(t, db, access.CVDraft, entity.RestrictionUnlimited, true, "Standard", "Plus")
+	entitle(t, db, access.CVReview, entity.RestrictionUnlimited, true, "Starter", "Plus")
+	for name, c := range map[string]struct {
+		u               entity.User
+		draft, reviewed bool
+	}{"none": {nobody, true, false}, "Standard": {standard, true, false}, "ended": {ended, true, false}, "Starter": {starter, false, true}, "Basic": {basic, false, false}} {
+		for key, want := range map[string]bool{access.CVDraft: c.draft, access.CVReview: c.reviewed} {
+			st := check(t, db, c.u, key)
+			if st.Allowed != want {
+				t.Errorf("%s %s: allowed %v, want %v", name, key, st.Allowed, want)
+			}
+			// Halaman paket tidak menjual Standard atau Starter.
+			if !want && !slices.Equal(st.Plans, []string{"Plus"}) {
+				t.Errorf("%s %s: plans %v", name, key, st.Plans)
+			}
+		}
+	}
+}
+
+// Kunci di kode harus bisa dibuat lewat layar admin yang ada.
+func TestEveryKeyCanBeCreatedByAnAdmin(t *testing.T) {
+	db := setup(t)
+	ctx := context.Background()
+	features, subs, actions, ents := featureRepo.NewFeatureRepository(db), featureRepo.NewSubFeatureRepository(db), actionRepo.NewActionCategoryRepository(db), entRepo.NewEntitlementRepository(db)
+	fs, ss := featureSvc.NewFeatureService(features), featureSvc.NewSubFeatureService(features, subs)
+	as, es := actionSvc.NewActionCategoryService(actions), entSvc.NewEntitlementService(ents, features, subs, actions)
+	fid, sid, aid := map[string]string{}, map[string]string{}, map[string]string{}
+	t.Cleanup(func() {
+		for _, f := range access.Features {
+			db.Exec("DELETE FROM entitlements WHERE key = ?", f.Key)
+		}
+		for _, id := range sid {
+			db.Exec("DELETE FROM sub_features WHERE id = ?", id)
+		}
+		for _, id := range fid {
+			db.Exec("DELETE FROM features WHERE id = ?", id)
+		}
+		for _, id := range aid {
+			db.Exec("DELETE FROM action_categories WHERE id = ?", id)
+		}
+	})
+	for _, f := range access.Features {
+		part := strings.SplitN(f.Key, ".", 3)
+		if fid[part[0]] == "" {
+			r, err := fs.Create(ctx, dto_request.CreateFeatureRequest{Name: part[0], Slug: part[0], Prefix: part[0], Type: "bertingkat"})
+			must(t, err)
+			fid[part[0]] = r.Id
+		}
+		if k := part[0] + part[1]; sid[k] == "" {
+			r, err := ss.Create(ctx, fid[part[0]], dto_request.CreateSubFeatureRequest{Name: part[1], Slug: part[1]})
+			must(t, err)
+			sid[k] = r.Id
+		}
+		if aid[part[2]] == "" {
+			r, err := as.Create(ctx, dto_request.CreateActionCategoryRequest{Name: part[2], Slug: part[2]})
+			must(t, err)
+			aid[part[2]] = r.Id
+		}
+		sub := sid[part[0]+part[1]]
+		r, err := es.Create(ctx, dto_request.CreateEntitlementRequest{FeatureID: fid[part[0]], SubFeatureID: &sub, ActionCategoryID: aid[part[2]],
+			Name: f.Name, Level: "sub_fitur", RestrictionType: "unlimited"})
+		if err != nil || r.Key != f.Key || r.Enforced {
+			t.Errorf("%s: %+v %v", f.Key, r, err)
+		}
 	}
 }
 

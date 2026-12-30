@@ -85,6 +85,9 @@ type State struct {
 	Message string   `json:"message"`
 }
 
+// notSold are the plans the plan page does not offer.
+var notSold = []entity.PlanName{entity.PlanNameStandard, entity.PlanNameStarter}
+
 type Gate struct{ db *gorm.DB }
 
 func New(db *gorm.DB) *Gate { return &Gate{db: db} }
@@ -116,10 +119,11 @@ func (g *Gate) states(ctx context.Context, userID uuid.UUID, features []Feature)
 	// One row per plan duration an enforced feature is mapped to. A feature
 	// without a row is open, so turning it on before mapping locks nobody out.
 	var rows []struct {
-		Key, PlanName string
-		Restriction   entity.RestrictionType
-		DurationID    uuid.UUID
-		OnSale        bool
+		Key         string
+		PlanName    entity.PlanName
+		Restriction entity.RestrictionType
+		DurationID  uuid.UUID
+		OnSale      bool
 	}
 	if err := db.Raw(`SELECT e.key, e.restriction_type AS restriction, d.id AS duration_id, p.plan_name,
 			d.is_active AND p.status = ? AS on_sale
@@ -132,11 +136,10 @@ func (g *Gate) states(ctx context.Context, userID uuid.UUID, features []Feature)
 		entity.PlanStatusActive, entity.MappingStatusActive, keys, entity.EntitlementStatusActive).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	// In the grace week a plan can be renewed but no longer used.
-	var mine []uuid.UUID
+	covers := func(uuid.UUID, entity.PlanName) bool { return false }
 	if len(rows) > 0 {
-		if err := db.Model(&entity.Memberships{}).Where("user_id = ? AND is_active AND duration_id IS NOT NULL AND (expired_at > NOW() OR expired_at IS NULL)", userID).
-			Pluck("duration_id", &mine).Error; err != nil {
+		var err error
+		if covers, err = coverage(db, userID); err != nil {
 			return nil, err
 		}
 	}
@@ -148,12 +151,12 @@ func (g *Gate) states(ctx context.Context, userID uuid.UUID, features []Feature)
 				continue
 			}
 			if r.Restriction != entity.RestrictionLocked {
-				if slices.Contains(mine, r.DurationID) {
+				if covers(r.DurationID, r.PlanName) {
 					st.Allowed = true
 					break
 				}
-				if r.OnSale && !slices.Contains(st.Plans, r.PlanName) {
-					st.Plans = append(st.Plans, r.PlanName)
+				if name := string(r.PlanName); r.OnSale && !slices.Contains(notSold, r.PlanName) && !slices.Contains(st.Plans, name) {
+					st.Plans = append(st.Plans, name)
 				}
 			}
 			st.Allowed = false
@@ -166,6 +169,24 @@ func (g *Gate) states(ctx context.Context, userID uuid.UUID, features []Feature)
 		out = append(out, st)
 	}
 	return out, nil
+}
+
+// coverage tells which mapped durations the user is on. Standard has no
+// duration of its own, so it matches by plan name. Without a running plan,
+// the grace week included, the user counts as Standard.
+func coverage(db *gorm.DB, userID uuid.UUID) (func(uuid.UUID, entity.PlanName) bool, error) {
+	var mine []entity.Memberships
+	if err := db.Where("user_id = ? AND is_active AND (expired_at > NOW() OR expired_at IS NULL)", userID).Limit(1).Find(&mine).Error; err != nil {
+		return nil, err
+	}
+	name := entity.PlanNameStandard
+	if len(mine) > 0 {
+		if id := mine[0].DurationID; id != nil {
+			return func(d uuid.UUID, _ entity.PlanName) bool { return d == *id }, nil
+		}
+		name = mine[0].PlanName
+	}
+	return func(_ uuid.UUID, p entity.PlanName) bool { return p == name }, nil
 }
 
 func InitModule(server *gin.Engine, db *gorm.DB, m middleware.Middleware) {
