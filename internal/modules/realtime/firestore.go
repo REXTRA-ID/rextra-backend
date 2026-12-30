@@ -5,16 +5,13 @@ package realtime
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 
+	"rextra-backend/internal/pkg/gcloud"
+
 	"cloud.google.com/go/firestore"
-	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
-	"google.golang.org/api/option"
 )
 
 type firestoreStore struct{ client *firestore.Client }
@@ -39,31 +36,9 @@ func connect(ctx context.Context) (string, store, *auth.Client, error) {
 	if project == "" {
 		return "", nil, nil, errDisabled
 	}
-	var opts []option.ClientOption
 	// Google login may use another Firebase project, so Firestore can have its
 	// own key.
-	name := "FIRESTORE_SERVICE_ACCOUNT_KEY"
-	if os.Getenv(name) == "" {
-		name = "FIREBASE_SERVICE_ACCOUNT_KEY"
-	}
-	if key := os.Getenv(name); key != "" {
-		raw, err := base64.StdEncoding.DecodeString(key)
-		if err != nil {
-			return "", nil, nil, errors.New(name + " is not base64")
-		}
-		var sa struct {
-			ProjectID string `json:"project_id"`
-		}
-		if err := json.Unmarshal(raw, &sa); err != nil {
-			return "", nil, nil, errors.New(name + " is not a service account")
-		}
-		// A session token signed for another project is refused by the app.
-		if sa.ProjectID != project {
-			return "", nil, nil, fmt.Errorf("%s belongs to %q, not %q", name, sa.ProjectID, project)
-		}
-		opts = append(opts, option.WithCredentialsJSON(raw))
-	}
-	app, err := firebase.NewApp(ctx, &firebase.Config{ProjectID: project}, opts...)
+	app, err := gcloud.App(ctx, project, "FIRESTORE_SERVICE_ACCOUNT_KEY", "FIREBASE_SERVICE_ACCOUNT_KEY")
 	if err != nil {
 		return "", nil, nil, err
 	}

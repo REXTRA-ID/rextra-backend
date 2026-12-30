@@ -31,6 +31,7 @@ import (
 	"rextra-backend/internal/modules/cv"
 	"rextra-backend/internal/modules/poin"
 	"rextra-backend/internal/modules/promo"
+	"rextra-backend/internal/modules/push"
 	"rextra-backend/internal/modules/realtime"
 	promoRepo "rextra-backend/internal/modules/promo/repository"
 	promoService "rextra-backend/internal/modules/promo/service"
@@ -131,6 +132,7 @@ func NewRest() RestConfig {
 	kenalidiri.InitModule(server, db, middleware, cacheService, exportService)
 	jelajahprofesi.InitModule(server, db, middleware)
 	realtime.InitModule(server, db, middleware)
+	push.InitModule(server, db, middleware)
 
 	return RestConfig{
 		server: server,

@@ -158,5 +158,10 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	mylog.Infof("Adding push tables...")
+	if err := AddPushTables(db); err != nil {
+		return err
+	}
+
 	return nil
 }
