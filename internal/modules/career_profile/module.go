@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"rextra-backend/internal/middleware"
+	"rextra-backend/internal/modules/access"
 	personaRepo "rextra-backend/internal/modules/persona/repository"
 	personaService "rextra-backend/internal/modules/persona/service"
 	"rextra-backend/internal/modules/token/expiry"
@@ -25,7 +26,7 @@ func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware) {
 		ai = NewHTTPAIClient(base, timeoutFromEnv())
 	}
 	personas := personaService.NewPersona(personaRepo.NewPersona(db), db)
-	Register(server, NewController(ai, personas), mw.Authenticate(), mw.OnlyAllow("USER"), expireTokens(db))
+	Register(server, NewController(ai, personas), mw.Authenticate(), mw.OnlyAllow("USER"), access.Guard(db), expireTokens(db))
 }
 
 // expireTokens takes ended membership tokens out of the wallet before a

@@ -163,7 +163,7 @@ func (r *entitlementRepository) UpdateRestriction(ctx context.Context, tx *gorm.
 	}
 	if err := tx.WithContext(ctx).
 		Model(&model).
-		Select("restriction_type", "token_cost", "updated_at").
+		Select("restriction_type", "token_cost", "enforced", "updated_at").
 		Updates(&model).Error; err != nil {
 		return entity.Entitlement{}, err
 	}

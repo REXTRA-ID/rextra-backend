@@ -21,6 +21,7 @@ type GetEntitlementResponse struct {
 
 	RestrictionType string `json:"restriction_type"`
 	TokenCost       int    `json:"token_cost"`
+	Enforced        bool   `json:"enforced"`
 
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`

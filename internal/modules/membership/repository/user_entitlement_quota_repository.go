@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"rextra-backend/internal/entity"
 )
@@ -25,7 +26,12 @@ func NewUserEntitlementQuotaRepository(db *gorm.DB) UserEntitlementQuotaReposito
 
 func (r *userEntitlementQuotaRepository) Create(ctx context.Context, tx *gorm.DB, quota entity.UserEntitlementQuota) error {
 	if tx == nil { tx = r.db }
-	return tx.WithContext(ctx).Create(&quota).Error
+	// A renewal starts a new cycle on the row of the last one.
+	return tx.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "membership_id"}, {Name: "entitlement_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"entitlement_key", "quota_granted", "quota_used", "quota_remaining",
+			"cycle_started_at", "cycle_expired_at", "updated_at"}),
+	}).Create(&quota).Error
 }
 
 func (r *userEntitlementQuotaRepository) InvalidateByMembershipID(ctx context.Context, tx *gorm.DB, membershipID uuid.UUID) error {

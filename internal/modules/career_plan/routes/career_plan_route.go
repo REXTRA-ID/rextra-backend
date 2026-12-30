@@ -7,8 +7,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func ServeCareerPlan(app *gin.Engine, c controller.CareerPlanController, m middleware.Middleware) {
-	r := app.Group("/api/v1/career-plans", m.Authenticate())
+func ServeCareerPlan(app *gin.Engine, c controller.CareerPlanController, m middleware.Middleware, guard gin.HandlerFunc) {
+	r := app.Group("/api/v1/career-plans", m.Authenticate(), guard)
 	{
 		r.GET("", c.List)
 		r.POST("", c.Create)

@@ -7,6 +7,7 @@ import (
 	"rextra-backend/db"
 
 	"rextra-backend/internal/middleware"
+	"rextra-backend/internal/modules/access"
 	"rextra-backend/internal/modules/access_check"
 	"rextra-backend/internal/modules/token/expiry"
 	action_category "rextra-backend/internal/modules/action_category"
@@ -118,6 +119,7 @@ func NewRest() RestConfig {
 	cacheService := cache.New()
 	var exportService export.ExportService = export.New()
 	persona.InitModule(server, db, middleware)
+	access.InitModule(server, db, middleware)
 	career_plan.InitModule(server, db, middleware)
 	jejak_studi.InitModule(server, db, middleware)
 	portfolio.InitModule(server, db, middleware)

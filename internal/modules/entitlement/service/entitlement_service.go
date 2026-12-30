@@ -223,6 +223,15 @@ func (s *entitlementService) UpdateRestriction(ctx context.Context, id string, r
 		return dto_response.GetEntitlementResponse{}, err
 	}
 
+	if req.Enforced != nil {
+		existing.Enforced = *req.Enforced
+	}
+	// Usage is not counted yet, so a quota would look enforced without being it.
+	if existing.Enforced && req.RestrictionType == string(entity.RestrictionFrequencyLimited) {
+		return dto_response.GetEntitlementResponse{}, myerror.New(
+			"frequency_limited cannot be enforced yet: usage is not counted", myerror.Error_InvalidRequest)
+	}
+
 	existing.RestrictionType = entity.RestrictionType(req.RestrictionType)
 	existing.TokenCost = req.TokenCost
 	existing.UpdatedAt = time.Now().UTC()
@@ -302,6 +311,7 @@ func toEntitlementResponse(e entity.Entitlement, mappingCount int) dto_response.
 		ActionCategorySlug: e.ActionCategory.Slug,
 		RestrictionType:    string(e.RestrictionType),
 		TokenCost:          e.TokenCost,
+		Enforced:           e.Enforced,
 		CreatedAt:          createdAt,
 		UpdatedAt:          updatedAt,
 	}

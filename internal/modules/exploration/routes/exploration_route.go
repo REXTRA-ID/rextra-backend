@@ -7,8 +7,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func ServeExploration(app *gin.Engine, c *controller.ExplorationController, m middleware.Middleware) {
-	r := app.Group("/api/v1/exploration", m.Authenticate())
+func ServeExploration(app *gin.Engine, c *controller.ExplorationController, m middleware.Middleware, guard gin.HandlerFunc) {
+	r := app.Group("/api/v1/exploration", m.Authenticate(), guard)
 	{
 		r.GET("/types", c.Types)
 		r.GET("/activities", c.List)

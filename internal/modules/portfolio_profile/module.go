@@ -2,6 +2,7 @@ package portfolio_profile
 
 import (
 	"rextra-backend/internal/middleware"
+	"rextra-backend/internal/modules/access"
 	myerror "rextra-backend/internal/pkg/error"
 	"rextra-backend/internal/pkg/response"
 	"rextra-backend/internal/utils"
@@ -12,7 +13,7 @@ import (
 )
 
 func InitModule(server *gin.Engine, db *gorm.DB, m middleware.Middleware) {
-	s := NewService(db)
+	s, gate := NewService(db), access.New(db)
 	server.GET("/api/v1/p/:code", s.servePage)
 
 	r := server.Group("/api/v1/portfolio", m.Authenticate())
@@ -32,6 +33,18 @@ func InitModule(server *gin.Engine, db *gorm.DB, m middleware.Middleware) {
 		var in Settings
 		if err := c.ShouldBindJSON(&in); err != nil {
 			return nil, myerror.InvalidRequest(err)
+		}
+		// Only publishing needs a plan; editing a shared page and stopping do not.
+		if in.Enabled {
+			now, err := s.Public(c, uid)
+			if err != nil {
+				return nil, err
+			}
+			if !now.Enabled {
+				if err := gate.Require(c, uid, access.PublicProfile); err != nil {
+					return nil, err
+				}
+			}
 		}
 		return s.SavePublic(c, uid, in)
 	}))

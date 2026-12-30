@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"rextra-backend/internal/middleware"
+	"rextra-backend/internal/modules/access"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -17,7 +18,7 @@ func InitModule(server *gin.Engine, db *gorm.DB, mw middleware.Middleware) {
 	if base, key := os.Getenv("AI_BACKEND_URL"), os.Getenv("CV_INTERNAL_KEY"); base != "" && key != "" {
 		ai = NewHTTPDrafter(base, key)
 	}
-	Register(server, NewController(NewService(db, ai)), mw.Authenticate(), mw.OnlyAllow("USER"))
+	Register(server, NewController(NewService(db, ai)), mw.Authenticate(), mw.OnlyAllow("USER"), access.Guard(db))
 }
 
 // Register mounts the routes. The download route is public: its signed token

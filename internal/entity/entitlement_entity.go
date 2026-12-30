@@ -39,6 +39,10 @@ type Entitlement struct {
 	TokenCost       int             `json:"token_cost" gorm:"not null;default:0"`
 	ResetPeriod     *string         `json:"reset_period,omitempty" gorm:"type:varchar(20)"`
 
+	// Enforced makes the mapped plans a condition. Off (the default), the
+	// mapping only describes the plans and the feature is open to everyone.
+	Enforced bool `json:"enforced" gorm:"not null;default:false"`
+
 	Timestamp
 
 	Feature Feature `json:"feature,omitempty" gorm:"foreignKey:FeatureID;references:ID"`
