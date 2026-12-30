@@ -45,10 +45,10 @@ Ulangi langkah 2 setiap kali `firestore.rules` berubah.
    tidak bisa diganti setelah dibuat.
 2. Pasang aturan: `npx firebase-tools deploy --only firestore:rules --project <project>`.
 3. Env backend: `FIRESTORE_PROJECT_ID=<project>` dan
-   `FIRESTORE_SERVICE_ACCOUNT_KEY` (base64) dari project yang sama. Jangan ganti
-   `FIREBASE_SERVICE_ACCOUNT_KEY`: itu untuk login Google dan project-nya bisa
-   berbeda. Di Cloud Run kedua kunci boleh kosong; akun layanannya perlu akses
-   Firestore dan Service Account Token Creator.
+   `FIRESTORE_SERVICE_ACCOUNT_KEY` (base64) dari project yang sama. Login
+   Google memakai `FIREBASE_SERVICE_ACCOUNT_KEY`; lihat bagian Login Google. Di
+   Cloud Run kunci Firestore boleh kosong; akun layanannya perlu akses Firestore
+   dan Service Account Token Creator.
 4. Jalankan migrasi (`--migrate`) agar trigger terpasang.
 5. Aplikasi web dan Android (`id.rextra.student`) sudah terdaftar di
    `rextra-environment`, dan project itu menjadi project utama aplikasi di
@@ -56,10 +56,28 @@ Ulangi langkah 2 setiap kali `firestore.rules` berubah.
    git) harus diunduh dari project yang sama:
    `npx firebase-tools apps:sdkconfig ANDROID 1:1012605951105:android:8b57a29b3572867d940180 --project rextra-environment --out android/app/google-services.json`.
    Dengan berkas project lain, aplikasi tetap jalan tanpa notifikasi.
-   Login Google di Android memakai project lain lewat aplikasi Firebase kedua,
-   `login-google`, di `lib/core/firebase/firebase_setup.dart`. Di iOS, macOS, dan
-   Windows pembaruan langsung dan notifikasi mati sampai aplikasinya didaftarkan;
-   sisanya tetap jalan.
+   Di iOS, macOS, dan Windows pembaruan langsung dan notifikasi mati sampai
+   aplikasinya didaftarkan; sisanya tetap jalan.
+
+## Login Google
+
+Aplikasi Android, web, dan backend harus memakai project yang sama
+(`rextra-environment`): `FIREBASE_SERVICE_ACCOUNT_KEY` dari project lain menolak
+semua login Google. Akun REXTRA dicocokkan lewat email, bukan UID Firebase.
+
+Setiap kunci penanda tangan Android harus terdaftar, kalau tidak login gagal
+dengan `ApiException: 10`:
+
+```bash
+npx firebase-tools apps:android:sha:create 1:1012605951105:android:8b57a29b3572867d940180 <SHA-1> --project rextra-environment
+```
+
+SHA-1 kunci debug: `keytool -list -v -keystore ~/.android/debug.keystore -storepass android`.
+Untuk Play Store, daftarkan kunci unggah dan kunci penandatanganan aplikasi dari
+Play Console. Satu pasangan paket dan SHA-1 hanya boleh ada di satu project:
+dua SHA-1 `id.rextra.student` masih terdaftar di `try-oauth-73caf` (`509f1e6a...`
+dan `5ae151a9...`) dan harus dihapus di sana dulu. Setelah menambah kunci, unduh
+ulang `google-services.json`.
 
 ## Notifikasi HP (FCM)
 
