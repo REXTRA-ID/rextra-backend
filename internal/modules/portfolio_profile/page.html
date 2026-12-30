@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{if .Found}}{{.Name}} · Portofolio REXTRA{{else}}Profil tidak tersedia · REXTRA{{end}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#1f2328;background:#fff;font:16px/1.6 Poppins,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
+.top{border-bottom:1px solid #e8eaee}
+.top div,main,footer{max-width:760px;margin:0 auto;padding:16px 20px}
+.top img{display:block;height:20px;width:auto}
+main{padding-top:40px;padding-bottom:32px}
+h1{margin:0;font-size:clamp(28px,6vw,40px);line-height:1.2;letter-spacing:-.01em}
+h2{margin:44px 0 12px;font-size:20px}
+h3{margin:0;font-size:17px;line-height:1.4}
+p{margin:0}
+.lead{margin-top:10px;font-size:18px;color:#4a4f57}
+.muted{color:#4a4f57;font-size:15px}
+a{color:#0050eb;text-underline-offset:3px}
+a:focus-visible{outline:3px solid #9dbbff;outline-offset:2px;border-radius:4px}
+ul{list-style:none;margin:0;padding:0}
+.links{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:12px}
+.links a{display:inline-block;padding:8px 0}
+.skills{display:flex;flex-wrap:wrap;gap:8px}
+.skills li{border:1px solid #cfd6e0;border-radius:6px;padding:3px 10px;font-size:14px}
+.item{padding:20px 0;border-top:1px solid #e8eaee}
+.item:first-child{border-top:0;padding-top:4px}
+.item .skills{margin-top:12px}
+.text{margin-top:10px;white-space:pre-line}
+.text b{display:block;font-size:14px}
+footer{border-top:1px solid #e8eaee;color:#4a4f57;font-size:14px}
+</style>
+</head>
+<body>
+<header class="top"><div><img src="{{.Logo}}" alt="REXTRA"></div></header>
+<main>
+{{- if .Found}}
+<h1>{{.Name}}</h1>
+{{- with .Headline}}<p class="lead">{{.}}</p>{{end}}
+{{- with .Links}}<ul class="links">{{range .}}<li><a href="{{.URL}}" rel="noopener nofollow ugc">{{.Label}}</a></li>{{end}}</ul>{{end}}
+{{- with .Skills}}<section><h2>Skill</h2><ul class="skills">{{range .}}<li>{{.}}</li>{{end}}</ul></section>{{end}}
+{{- with .Activities}}<section><h2>Kegiatan</h2>
+{{- range .}}<article class="item"><h3>{{.Name}}</h3>
+<p class="muted">{{.Role}}{{with .Place}}, {{.}}{{end}}</p>
+<p class="muted">{{.Category}} · {{.Period}}</p>
+{{- with .Work}}<p class="text"><b>Yang dikerjakan</b>{{.}}</p>{{end}}
+{{- with .Result}}<p class="text"><b>Hasil</b>{{.}}</p>{{end}}
+{{- with .Skills}}<ul class="skills">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{- with .Proof}}<p class="text"><a href="{{.}}" rel="noopener nofollow ugc">Lihat bukti kegiatan</a></p>{{end}}
+</article>{{end}}</section>{{end}}
+{{- with .Studies}}<section><h2>Pendidikan</h2>
+{{- range .}}<div class="item"><h3>{{.Title}}</h3><p class="muted">{{.Place}}</p><p class="muted">{{.Period}}</p></div>{{end}}</section>{{end}}
+{{- else}}
+<h1>Profil ini tidak tersedia</h1>
+<p class="lead">Tautannya sudah tidak berlaku atau pemiliknya berhenti membagikan profil. Minta tautan baru ke pemiliknya.</p>
+{{- end}}
+</main>
+{{- if .Found}}
+<footer>Isi halaman ini ditulis oleh {{.Name}} dan tidak diperiksa oleh REXTRA.</footer>
+{{- end}}
+</body>
+</html>

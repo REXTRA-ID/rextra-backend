@@ -78,6 +78,31 @@ func text(field, v string, max int, required bool) (string, error) {
 	return v, nil
 }
 
+const (
+	maxSkillTags     = 10
+	maxSkillTagRunes = 100
+)
+
+func skillTags(in []string) ([]string, error) {
+	out, seen := []string{}, map[string]bool{}
+	for _, raw := range in {
+		v := strings.TrimSpace(raw)
+		key := strings.ToLower(v)
+		if v == "" || seen[key] {
+			continue
+		}
+		if utf8.RuneCountInString(v) > maxSkillTagRunes {
+			return nil, invalid("nama skill maksimal %d karakter", maxSkillTagRunes)
+		}
+		seen[key] = true
+		out = append(out, v)
+	}
+	if len(out) > maxSkillTags {
+		return nil, invalid("skill maksimal %d per kegiatan", maxSkillTags)
+	}
+	return out, nil
+}
+
 func applyActivity(a *entity.PortfolioActivity, req dto_request.PortfolioActivityRequest) error {
 	var err error
 	if a.Name, err = text("name", req.Name, 150, true); err != nil {
@@ -114,6 +139,11 @@ func applyActivity(a *entity.PortfolioActivity, req dto_request.PortfolioActivit
 	if req.ProofLink != nil {
 		if a.ProofLink, err = weblink.Normalize(*req.ProofLink); err != nil {
 			return invalid("proof_link: %s", err.Error())
+		}
+	}
+	if req.Skills != nil {
+		if a.Skills, err = skillTags(*req.Skills); err != nil {
+			return err
 		}
 	}
 	start, err := time.Parse(dateLayout, strings.TrimSpace(req.StartDate))
@@ -160,7 +190,7 @@ func activityResponse(a entity.PortfolioActivity) dto_response.PortfolioActivity
 		Category: a.Category, IsFinished: a.IsFinished,
 		StartDate: a.StartDate.Format(dateLayout), EndDate: end,
 		Role: a.Role, Activities: a.Activities, Outcomes: a.Outcomes,
-		Organization: a.Organization, Location: a.Location, ProofLink: a.ProofLink,
+		Organization: a.Organization, Location: a.Location, ProofLink: a.ProofLink, Skills: append([]string{}, a.Skills...),
 	}
 }
 

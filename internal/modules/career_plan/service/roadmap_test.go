@@ -146,6 +146,14 @@ func TestSkillsAreComparedWithTheProfession(t *testing.T) {
 		t.Fatalf("evidence = %+v", a)
 	}
 
+	// A tag also shows a skill, without a sentence to quote.
+	db.Exec(`UPDATE portfolio_activities SET skills = ? WHERE user_id = ?`, `["gama `+tag+`"]`, uid)
+	tagged, err := svc.Roadmap(ctx, user, plan.ID)
+	if err != nil || tagged.Targets[0].Skills[2].Status != "shown" || tagged.Targets[0].Skills[2].Evidence != "" || tagged.Targets[0].Skills[2].Activity != "Lomba" {
+		t.Fatalf("tagged = %+v, %v", tagged.Targets, err)
+	}
+	db.Exec(`UPDATE portfolio_activities SET skills = '[]' WHERE user_id = ?`, uid)
+
 	n, err := svc.SuggestSteps(ctx, user, plan.ID)
 	if err != nil || n != 2 {
 		t.Fatalf("suggest = %d, %v", n, err)

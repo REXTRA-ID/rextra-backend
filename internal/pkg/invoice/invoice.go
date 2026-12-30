@@ -17,6 +17,9 @@ var iconPNG []byte
 //go:embed logo/rextra_wordmark.png
 var wordmarkPNG []byte
 
+// Wordmark is the REXTRA wordmark as a PNG.
+func Wordmark() []byte { return wordmarkPNG }
+
 // SupportPhone is the REXTRA support number (user's decision, 2026-12-28).
 const SupportPhone = "0813 3887 458"
 

@@ -20,7 +20,7 @@ const (
 	maxSteps     = 60
 	maxStepRunes = 120
 
-	SkillShown   = "shown"   // a portfolio activity names it
+	SkillShown   = "shown"   // a portfolio activity names or tags it
 	SkillClaimed = "claimed" // the user says so, without proof yet
 	SkillMissing = "missing"
 )
@@ -35,7 +35,7 @@ type (
 		Name     string `json:"name"`
 		Priority string `json:"priority"`
 		Status   string `json:"status"`
-		Evidence string `json:"evidence"` // the user's own sentence
+		Evidence string `json:"evidence"` // the user's own sentence, empty for a tag
 		Activity string `json:"activity"`
 	}
 
@@ -119,7 +119,7 @@ func (s *careerPlanService) Options(ctx context.Context) ([]ProfessionOption, er
 }
 
 // targets compares the plan with Kamus Karier. A skill counts as shown only
-// when an activity names it; the plan's own list and finished steps are the
+// when an activity names or tags it; the plan's own list and finished steps are the
 // user's claim.
 func targets(db *gorm.DB, plan entity.CareerPlan, steps []entity.CareerPlanStep) ([]Target, error) {
 	var activities []entity.PortfolioActivity
@@ -159,11 +159,17 @@ func targets(db *gorm.DB, plan entity.CareerPlan, steps []entity.CareerPlanStep)
 func state(r professionSkill, claimed map[string]bool, activities []entity.PortfolioActivity) SkillState {
 	st := SkillState{Name: r.Name, Priority: r.Priority, Status: SkillMissing}
 	for _, a := range activities {
-		text := strings.Join([]string{a.Activities, a.Outcomes, a.Role, a.Name}, "\n")
-		if sentence := cv.SkillSentence(text, r.Name); sentence != "" {
-			st.Status, st.Evidence, st.Activity = SkillShown, sentence, a.Name
+		evidence, shown := cv.ActivitySkill(a, r.Name)
+		// A sentence says more than a tag, so it wins over an earlier tag.
+		if shown && (st.Status != SkillShown || evidence != "") {
+			st.Status, st.Evidence, st.Activity = SkillShown, evidence, a.Name
+		}
+		if evidence != "" {
 			return st
 		}
+	}
+	if st.Status == SkillShown {
+		return st
 	}
 	if claimed[strings.ToLower(r.Name)] {
 		st.Status = SkillClaimed
@@ -397,4 +403,39 @@ func (s *careerPlanService) DeleteStep(ctx context.Context, userID, id, stepID s
 		}
 		return tx.Delete(&e).Error
 	})
+}
+
+// NeededSkills maps each skill (lower case) that the user's plans call for to
+// the target positions that need it.
+func NeededSkills(db *gorm.DB, userID uuid.UUID) (map[string][]string, error) {
+	var plans []entity.CareerPlan
+	if err := db.Where("user_id = ?", userID).Order("updated_at DESC").Find(&plans).Error; err != nil {
+		return nil, err
+	}
+	out, seen := map[string][]string{}, map[string]bool{}
+	for _, plan := range plans {
+		for _, position := range fromJSON(plan.TargetPositions) {
+			if key := strings.ToLower(position); seen[key] {
+				continue
+			} else {
+				seen[key] = true
+			}
+			id, name, err := cv.FindProfession(db, position)
+			if err != nil {
+				return nil, err
+			}
+			if name == "" {
+				continue
+			}
+			rows, err := skillsOf(db, id)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rows {
+				key := strings.ToLower(r.Name)
+				out[key] = append(out[key], position)
+			}
+		}
+	}
+	return out, nil
 }

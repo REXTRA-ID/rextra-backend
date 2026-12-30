@@ -25,6 +25,7 @@ import (
 	"rextra-backend/internal/modules/persona"
 	"rextra-backend/internal/modules/exploration"
 	"rextra-backend/internal/modules/portfolio"
+	"rextra-backend/internal/modules/portfolio_profile"
 	"rextra-backend/internal/modules/profile_link"
 	"rextra-backend/internal/modules/cv"
 	"rextra-backend/internal/modules/poin"
@@ -120,6 +121,7 @@ func NewRest() RestConfig {
 	career_plan.InitModule(server, db, middleware)
 	jejak_studi.InitModule(server, db, middleware)
 	portfolio.InitModule(server, db, middleware)
+	portfolio_profile.InitModule(server, db, middleware)
 	profile_link.InitModule(server, db, middleware)
 	cv.InitModule(server, db, middleware)
 	exploration.InitModule(server, db, middleware)

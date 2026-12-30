@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // PortfolioSemester groups a student's activities for one semester.
@@ -36,6 +37,8 @@ type PortfolioActivity struct {
 	Organization string `json:"organization" gorm:"size:150;not null;default:''"`
 	Location     string `json:"location" gorm:"size:100;not null;default:''"`
 	ProofLink    string `json:"proof_link" gorm:"size:500;not null;default:''"`
+	// Skills are the tags the user confirmed for this activity.
+	Skills []string `json:"skills" gorm:"serializer:json;type:jsonb;not null;default:'[]'"`
 	// Review is the last AI review; ReviewsUsed counts them against the limit.
 	Review      *CVReview `json:"-" gorm:"type:jsonb"`
 	ReviewsUsed int       `json:"-" gorm:"not null;default:0"`
@@ -44,3 +47,11 @@ type PortfolioActivity struct {
 }
 
 func (PortfolioActivity) TableName() string { return "portfolio_activities" }
+
+// BeforeSave keeps the column a JSON list for callers that set no skills.
+func (a *PortfolioActivity) BeforeSave(*gorm.DB) error {
+	if a.Skills == nil {
+		a.Skills = []string{}
+	}
+	return nil
+}

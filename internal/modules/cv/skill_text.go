@@ -1,6 +1,12 @@
 package cv
 
-import "gorm.io/gorm"
+import (
+	"strings"
+
+	"rextra-backend/internal/entity"
+
+	"gorm.io/gorm"
+)
 
 // FindProfession is the Kamus Karier profession whose name or alias the
 // position contains, preferring the longest: "Backend Engineer Intern" is a
@@ -30,4 +36,19 @@ func FindProfession(db *gorm.DB, position string) (int64, string, error) {
 // recognises a skill the way the CV score does.
 func SkillSentence(text, skill string) string {
 	return sentenceWhere(text, func(s string) bool { return mentionsKeyword(s, skill) })
+}
+
+// ActivitySkill says whether an activity shows the skill: a sentence names it
+// (returned as evidence), or the user tagged it.
+func ActivitySkill(a entity.PortfolioActivity, skill string) (evidence string, shown bool) {
+	text := strings.Join([]string{a.Activities, a.Outcomes, a.Role, a.Name}, "\n")
+	if evidence = SkillSentence(text, skill); evidence != "" {
+		return evidence, true
+	}
+	for _, tag := range a.Skills {
+		if strings.EqualFold(tag, skill) {
+			return "", true
+		}
+	}
+	return "", false
 }

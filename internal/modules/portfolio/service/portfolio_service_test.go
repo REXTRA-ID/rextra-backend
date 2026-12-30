@@ -330,3 +330,30 @@ func TestPortfolioUpdateDoesNotTouchTheAIReview(t *testing.T) {
 		t.Fatalf("raced %v, used %d, review %v", raced, got.ReviewsUsed, got.Review)
 	}
 }
+
+func TestActivitySkillTags(t *testing.T) {
+	db := testDB(t)
+	svc, ctx, user := NewPortfolio(db), context.Background(), newUser(t, db)
+	sem, err := svc.CreateSemester(ctx, user, dto_request.PortfolioSemesterRequest{Semester: 1, Status: "ongoing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := activity()
+	a, err := svc.CreateActivity(ctx, user, sem.ID, req)
+	if err != nil || a.Skills == nil || len(a.Skills) != 0 {
+		t.Fatalf("no tags = %v, %v", a.Skills, err)
+	}
+	req.Skills = &[]string{" Golang ", "golang", "", "Redis"}
+	if a, err = svc.UpdateActivity(ctx, user, a.ID, req); err != nil || strings.Join(a.Skills, ",") != "Golang,Redis" {
+		t.Fatalf("tags = %v, %v", a.Skills, err)
+	}
+	req.Skills = nil // an older app does not send them
+	if a, err = svc.UpdateActivity(ctx, user, a.ID, req); err != nil || len(a.Skills) != 2 {
+		t.Fatalf("kept = %v, %v", a.Skills, err)
+	}
+	many := strings.Split("a,b,c,d,e,f,g,h,i,j,k", ",")
+	req.Skills = &many
+	if _, err = svc.UpdateActivity(ctx, user, a.ID, req); status(err) != http.StatusBadRequest {
+		t.Fatalf("too many: %v", err)
+	}
+}

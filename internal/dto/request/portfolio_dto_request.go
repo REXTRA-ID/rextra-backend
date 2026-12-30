@@ -19,4 +19,6 @@ type PortfolioActivityRequest struct {
 	Organization *string `json:"organization"`
 	Location     *string `json:"location"`
 	ProofLink    *string `json:"proof_link"`
+	// Skill tags; omitted keeps the stored ones, [] clears them.
+	Skills *[]string `json:"skills"`
 }
