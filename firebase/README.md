@@ -54,7 +54,7 @@ Ulangi langkah 2 setiap kali `firestore.rules` berubah.
    `rextra-environment`, dan project itu menjadi project utama aplikasi di
    `lib/firebase_options.dart`. `android/app/google-services.json` (tidak ikut
    git) harus diunduh dari project yang sama:
-   `npx firebase-tools apps:sdkconfig ANDROID 1:1012605951105:android:8b57a29b3572867d940180 --project rextra-environment`.
+   `npx firebase-tools apps:sdkconfig ANDROID 1:1012605951105:android:8b57a29b3572867d940180 --project rextra-environment --out android/app/google-services.json`.
    Dengan berkas project lain, aplikasi tetap jalan tanpa notifikasi.
    Login Google di Android memakai project lain lewat aplikasi Firebase kedua,
    `login-google`, di `lib/core/firebase/firebase_setup.dart`. Di iOS, macOS, dan
