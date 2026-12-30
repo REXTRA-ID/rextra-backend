@@ -125,7 +125,7 @@ func matchSkill(it *JobItem, names []string, c *entity.CVContent, activities []e
 		}
 		hint := "Ada di Portofolio, tetapi belum disebut di poin CV-mu."
 		if !inDraft[a.ID.String()] {
-			hint = "Kegiatan ini belum ada di draf ini. Draf CV berikutnya akan memuatnya."
+			hint = "Kegiatan ini belum ada di draf ini. Versi CV untuk lowongan ini bisa memuatnya."
 		}
 		found(JobInPortfolio, s, a.Name, a.ID.String(), hint)
 		return

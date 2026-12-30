@@ -26,10 +26,12 @@ type CVDocument struct {
 	ReviewsUsed int       `json:"-" gorm:"not null;default:0"`
 	// JobChecksUsed counts job ads compared with this draft; JobReads also
 	// counts pasted texts that were no job ad.
-	JobChecksUsed int       `json:"-" gorm:"not null;default:0"`
-	JobReads      int       `json:"-" gorm:"not null;default:0"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	JobChecksUsed int `json:"-" gorm:"not null;default:0"`
+	JobReads      int `json:"-" gorm:"not null;default:0"`
+	// Job is set on a version made for one job ad.
+	Job       *CVJob    `json:"job" gorm:"type:jsonb"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 
 	User User `json:"-" gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
 }

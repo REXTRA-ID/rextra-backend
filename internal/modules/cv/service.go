@@ -93,6 +93,9 @@ type Summary struct {
 	TargetPosition string    `json:"target_position"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	// ForJob marks a version made for one job ad; Company may be unknown.
+	ForJob  bool   `json:"for_job"`
+	Company string `json:"company"`
 }
 
 type Service struct {
@@ -100,13 +103,15 @@ type Service struct {
 	ai     Drafter // nil when REXTRA-AI is not configured
 	scorer Scorer  // same
 	jobs   JobReader
+	tailor Tailor
 	now    func() time.Time
 }
 
 func NewService(db *gorm.DB, ai Drafter) *Service {
 	scorer, _ := ai.(Scorer)
 	jobs, _ := ai.(JobReader)
-	return &Service{db: db, ai: ai, scorer: scorer, jobs: jobs, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+	tailor, _ := ai.(Tailor)
+	return &Service{db: db, ai: ai, scorer: scorer, jobs: jobs, tailor: tailor, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
 }
 
 func tooLong(s string, max int) bool { return utf8.RuneCountInString(s) > max }
@@ -231,11 +236,11 @@ func (s *Service) byRequest(db *gorm.DB, userID uuid.UUID, requestID string) (*e
 	return &doc, nil
 }
 
-func insufficient(balance int64) Failure {
+func insufficient(balance, cost int64) Failure {
 	return Failure{
 		Status: http.StatusPaymentRequired, Code: "insufficient_tokens",
-		Message: fmt.Sprintf("Token belum cukup. Butuh %d token, saldomu %d.", Cost, balance),
-		Data:    map[string]any{"balance": balance, "required": Cost},
+		Message: fmt.Sprintf("Token belum cukup. Butuh %d token, saldomu %d.", cost, balance),
+		Data:    map[string]any{"balance": balance, "required": cost},
 	}
 }
 
@@ -280,7 +285,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		return nil, false, dbFailure(err)
 	}
 	if wallet.Balance < Cost {
-		return nil, false, insufficient(wallet.Balance)
+		return nil, false, insufficient(wallet.Balance, Cost)
 	}
 
 	aiReq := AIDraftRequest{Language: req.Language, TargetPosition: req.TargetPosition, Education: aiEducation(req.Education)}
@@ -300,9 +305,16 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 	if err != nil {
 		return nil, false, dbFailure(err)
 	}
-	created := true
-	// The draft is paid for: save it even if the app stops waiting now.
-	err = s.db.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
+	return s.pay(ctx, doc, Cost, "CV Generator — draf CV", nil)
+}
+
+// pay charges the tokens and saves the document in one transaction; also saves
+// more rows with it. A request_id that was already paid for returns its
+// document and false.
+func (s *Service) pay(ctx context.Context, doc *entity.CVDocument, cost int64, description string, also func(tx *gorm.DB) error) (*entity.CVDocument, bool, error) {
+	db, userID, requestID, created := s.db.WithContext(ctx), doc.UserID, doc.RequestID, true
+	// The AI's work is done: save it even if the app stops waiting now.
+	err := s.db.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
 		now := s.now()
 		if err := expiry.SyncTx(tx, userID, now); err != nil {
 			return err
@@ -310,19 +322,19 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		var w entity.TokenWallet
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userID).First(&w).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return insufficient(0)
+				return insufficient(0, cost)
 			}
 			return err
 		}
 		// Under the wallet lock: a concurrent request with this id may have won.
-		if existing, err := s.byRequest(tx, userID, req.RequestID); err != nil {
+		if existing, err := s.byRequest(tx, userID, requestID); err != nil {
 			return err
 		} else if existing != nil {
 			doc, created = existing, false
 			return nil
 		}
-		if w.Balance < Cost {
-			return insufficient(w.Balance)
+		if w.Balance < cost {
+			return insufficient(w.Balance, cost)
 		}
 		occurred := now
 		// Expiry sync picks up usage strictly after its cursor.
@@ -330,18 +342,23 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 			occurred = w.UsageSyncedAt.Add(time.Microsecond)
 		}
 		if err := tx.Model(&entity.TokenWallet{}).Where("id = ?", w.ID).
-			Updates(map[string]any{"balance": w.Balance - Cost, "updated_at": now}).Error; err != nil {
+			Updates(map[string]any{"balance": w.Balance - cost, "updated_at": now}).Error; err != nil {
 			return err
 		}
 		if err := tx.Create(doc).Error; err != nil {
 			return err
 		}
+		if also != nil {
+			if err := also(tx); err != nil {
+				return err
+			}
+		}
 		ref := doc.ID
 		if err := tx.Create(&entity.TokenLedger{
-			OccurredAt: occurred, WalletID: w.ID, Direction: entity.DirectionOUT, Amount: Cost,
-			BalanceBefore: w.Balance, BalanceAfter: w.Balance - Cost, SourceType: entity.SourceTypeUsage,
-			ReferenceID: &ref, Description: "CV Generator — draf CV",
-			Metadata:  entity.TokenLedgerMetadata{"feature": feature, "cv_document_id": doc.ID.String(), "language": req.Language},
+			OccurredAt: occurred, WalletID: w.ID, Direction: entity.DirectionOUT, Amount: cost,
+			BalanceBefore: w.Balance, BalanceAfter: w.Balance - cost, SourceType: entity.SourceTypeUsage,
+			ReferenceID: &ref, Description: description,
+			Metadata:  entity.TokenLedgerMetadata{"feature": feature, "cv_document_id": doc.ID.String(), "language": doc.Language},
 			CreatedAt: now,
 		}).Error; err != nil {
 			return err
@@ -354,7 +371,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 	}
 	if err != nil {
 		// The unique index catches a duplicate the lock did not serialize.
-		if existing, findErr := s.byRequest(db, userID, req.RequestID); findErr == nil && existing != nil {
+		if existing, findErr := s.byRequest(db, userID, requestID); findErr == nil && existing != nil {
 			return existing, false, nil
 		}
 		return nil, false, dbFailure(err)
@@ -394,21 +411,12 @@ func (s *Service) newDocument(db *gorm.DB, userID uuid.UUID, req CreateRequest, 
 	}
 	for _, a := range activities {
 		ai := byID[a.ID.String()]
-		title := a.Role
-		if title == "" {
-			title = a.Name
+		it := newItem(a)
+		it.Suggestion, it.Relevant = ai.Bullets, ai.Relevant
+		if len(ai.Bullets) > 0 {
+			it.Bullets = append([]string(nil), ai.Bullets...)
 		}
-		bullets := ai.Bullets
-		if len(bullets) == 0 {
-			bullets = originalBullets(a)
-		}
-		c.Items = append(c.Items, entity.CVItem{
-			ActivityID: a.ID.String(), Category: a.Category, Section: sectionOf(a.Category),
-			Title: title, Name: a.Name, Organization: a.Organization, Location: a.Location,
-			Start: a.StartDate.Format("2006-01"), End: monthOf(a.EndDate), ProofLink: a.ProofLink,
-			Original: strings.TrimSpace(a.Activities + "\n" + a.Outcomes), Suggestion: ai.Bullets,
-			Bullets: append([]string(nil), bullets...), Relevant: ai.Relevant, Included: true,
-		})
+		c.Items = append(c.Items, it)
 	}
 	for _, q := range draft.Questions {
 		c.Questions = append(c.Questions, entity.CVQuestion{ActivityID: q.ID, Question: q.Question})
@@ -418,6 +426,24 @@ func (s *Service) newDocument(db *gorm.DB, userID uuid.UUID, req CreateRequest, 
 		ID: uuid.New(), UserID: userID, RequestID: req.RequestID, Title: req.TargetPosition,
 		Language: req.Language, TargetPosition: req.TargetPosition, Content: c,
 	}, nil
+}
+
+// newItem is an activity in the user's own words.
+func newItem(a entity.PortfolioActivity) entity.CVItem {
+	title := a.Role
+	if title == "" {
+		title = a.Name
+	}
+	return entity.CVItem{
+		ActivityID: a.ID.String(), Category: a.Category, Section: sectionOf(a.Category),
+		Title: title, Name: a.Name, Organization: a.Organization, Location: a.Location,
+		Start: a.StartDate.Format("2006-01"), End: monthOf(a.EndDate), ProofLink: a.ProofLink,
+		Original: originalText(a), Bullets: originalBullets(a), Included: true,
+	}
+}
+
+func originalText(a entity.PortfolioActivity) string {
+	return strings.TrimSpace(a.Activities + "\n" + a.Outcomes)
 }
 
 // normalize turns nil lists into empty ones so the app always gets arrays.
@@ -453,7 +479,7 @@ func normalize(c *entity.CVContent) {
 func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]Summary, error) {
 	out := []Summary{}
 	err := s.db.WithContext(ctx).Model(&entity.CVDocument{}).
-		Select("id, title, language, target_position, created_at, updated_at").
+		Select("id, title, language, target_position, created_at, updated_at, job IS NOT NULL AS for_job, COALESCE(job->>'company', '') AS company").
 		Where("user_id = ?", userID).Order("updated_at DESC").Scan(&out).Error
 	if err != nil {
 		return nil, dbFailure(err)

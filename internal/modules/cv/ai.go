@@ -135,6 +135,44 @@ type JobReader interface {
 	ReadJob(ctx context.Context, req AIJobRequest) (AIJobResponse, error)
 }
 
+// AITailorRequirement is something the job asks for that the user's own data
+// shows. Missing requirements are never sent.
+type AITailorRequirement struct {
+	Label   string   `json:"label"`
+	Terms   []string `json:"terms"`
+	ItemIDs []string `json:"item_ids"`
+}
+
+// AITailorRequest carries no contact data, links, institution, GPA or ad text.
+type AITailorRequest struct {
+	Language       string                `json:"language"`
+	TargetPosition string                `json:"target_position"`
+	Education      []AIEducation         `json:"education"`
+	Summary        string                `json:"summary"`
+	Skills         []string              `json:"skills"`
+	Items          []AIScoreItem         `json:"items"`
+	Requirements   []AITailorRequirement `json:"requirements"`
+}
+
+// AITailoredBullet replaces the bullet at Index, or is new when Index is nil.
+type AITailoredBullet struct {
+	ID    string `json:"id"`
+	Index *int   `json:"index"`
+	Text  string `json:"text"`
+}
+
+type AITailorResponse struct {
+	Summary  string             `json:"summary"` // empty: keep the old one
+	Relevant []string           `json:"relevant"`
+	Bullets  []AITailoredBullet `json:"bullets"`
+	Rejected int                `json:"rejected"`
+}
+
+// Tailor adapts an edited CV to one job.
+type Tailor interface {
+	Tailor(ctx context.Context, req AITailorRequest) (AITailorResponse, error)
+}
+
 // Drafter writes the AI part of a draft.
 type Drafter interface {
 	Draft(ctx context.Context, req AIDraftRequest) (AIDraftResponse, error)
@@ -172,6 +210,12 @@ func (d *httpDrafter) ReviewActivity(ctx context.Context, req AIActivityReviewRe
 func (d *httpDrafter) ReadJob(ctx context.Context, req AIJobRequest) (AIJobResponse, error) {
 	var out AIJobResponse
 	err := d.post(ctx, "job", req, &out)
+	return out, err
+}
+
+func (d *httpDrafter) Tailor(ctx context.Context, req AITailorRequest) (AITailorResponse, error) {
+	var out AITailorResponse
+	err := d.post(ctx, "tailor", req, &out)
 	return out, err
 }
 

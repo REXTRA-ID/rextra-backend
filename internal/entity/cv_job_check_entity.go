@@ -63,3 +63,50 @@ func (p CVJobPositions) Value() (driver.Value, error) {
 	}
 	return string(b), nil
 }
+
+// CVJob says which job ad a CV version was made for and what was changed. The
+// source CV may be edited or deleted, so nothing here depends on it.
+type CVJob struct {
+	// CheckID is the version's own copy of the job ad, with one position.
+	CheckID        uuid.UUID `json:"check_id"`
+	SourceCheckID  uuid.UUID `json:"source_check_id"`
+	SourcePosition int       `json:"source_position"`
+	Company        string    `json:"company"`
+	// Changes are the texts the AI rewrote. Before is empty for a new bullet.
+	Changes   []CVJobChange `json:"changes"`
+	TurnedOff []CVJobItem   `json:"turned_off"`
+	TurnedOn  []CVJobItem   `json:"turned_on"`
+	// Rejected counts rewrites the fact checks refused, for calibration.
+	Rejected int `json:"rejected"`
+}
+
+type CVJobChange struct {
+	ActivityID string `json:"activity_id"` // or "summary"
+	Title      string `json:"title"`
+	Before     string `json:"before"`
+	After      string `json:"after"`
+}
+
+type CVJobItem struct {
+	ActivityID string `json:"activity_id"`
+	Title      string `json:"title"`
+}
+
+func (j *CVJob) Scan(value any) error {
+	switch v := value.(type) {
+	case string:
+		return json.Unmarshal([]byte(v), j)
+	case []byte:
+		return json.Unmarshal(v, j)
+	default:
+		return errors.New("cv job: unsupported type")
+	}
+}
+
+func (j CVJob) Value() (driver.Value, error) {
+	b, err := json.Marshal(j)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}

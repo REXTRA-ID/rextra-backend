@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -51,8 +52,13 @@ type JobFit struct {
 	Language        string `json:"language"`
 	LanguageDiffers bool   `json:"language_differs"`
 	AdText          string `json:"ad_text"`
-	ChecksLeft      int    `json:"checks_left"`
-	CheckLimit      int    `json:"check_limit"`
+	// Tailor says whether a CV version can be made: TailorReady,
+	// TailorNoEvidence, or TailorIsVersion when this CV is that version.
+	Tailor     string `json:"tailor"`
+	TailorCost int64  `json:"tailor_cost"`
+	VersionID  string `json:"version_id"` // the latest version made, or empty
+	ChecksLeft int    `json:"checks_left"`
+	CheckLimit int    `json:"check_limit"`
 }
 
 type JobCheckSummary struct {
@@ -105,7 +111,12 @@ func fitOf(check *entity.CVJobCheck, doc *entity.CVDocument, activities []entity
 	f := JobFit{ID: check.ID, CreatedAt: check.CreatedAt, Company: check.Company, Positions: titles(check.Positions),
 		Position: position, Requirements: []JobItem{}, AsksPayment: asksForPayment(check.AdText), Language: check.Language,
 		LanguageDiffers: check.Language != "" && check.Language != doc.Language, AdText: check.AdText,
-		ChecksLeft: checksLeft(doc), CheckLimit: MaxJobChecks}
+		ChecksLeft: checksLeft(doc), CheckLimit: MaxJobChecks, Tailor: TailorNoEvidence, TailorCost: TailorCost}
+	if doc.Job != nil && doc.Job.CheckID == check.ID {
+		f.Tailor = TailorIsVersion
+	} else if _, reqs := evidence(doc, activities, check.Positions[position].Requirements); proven(reqs) {
+		f.Tailor = TailorReady
+	}
 	for _, r := range check.Positions[position].Requirements {
 		it := matchRequirement(r, doc, activities)
 		f.Requirements = append(f.Requirements, it)
@@ -225,23 +236,40 @@ func (s *Service) JobChecks(ctx context.Context, userID, docID uuid.UUID) (JobCh
 // JobFit compares a saved job ad with the CV and Portofolio as they are now;
 // it costs nothing.
 func (s *Service) JobFit(ctx context.Context, userID, docID, checkID uuid.UUID, position int) (JobFit, error) {
-	doc, err := s.Get(ctx, userID, docID)
+	doc, check, activities, err := s.loadJob(ctx, userID, docID, checkID, position)
 	if err != nil {
 		return JobFit{}, err
 	}
-	missing := Failure{Status: http.StatusNotFound, Code: "not_found", Message: "Hasil cek lowongan tidak ditemukan."}
+	f := fitOf(check, doc, activities, position)
+	var made []entity.CVDocument
+	if err := s.db.WithContext(ctx).Select("id").
+		Where("user_id = ? AND job->>'source_check_id' = ? AND job->>'source_position' = ?", userID, checkID.String(), strconv.Itoa(position)).
+		Order("created_at DESC").Limit(1).Find(&made).Error; err != nil {
+		return JobFit{}, dbFailure(err)
+	}
+	if len(made) > 0 {
+		f.VersionID = made[0].ID.String()
+	}
+	return f, nil
+}
+
+func (s *Service) loadJob(ctx context.Context, userID, docID, checkID uuid.UUID, position int) (*entity.CVDocument, *entity.CVJobCheck, []entity.PortfolioActivity, error) {
+	doc, err := s.Get(ctx, userID, docID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	db := s.db.WithContext(ctx)
 	var check entity.CVJobCheck
 	err = db.Where("id = ? AND cv_document_id = ? AND user_id = ?", checkID, docID, userID).First(&check).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && (position < 0 || position >= len(check.Positions))) {
-		return JobFit{}, missing
+		return nil, nil, nil, Failure{Status: http.StatusNotFound, Code: "not_found", Message: "Hasil cek lowongan tidak ditemukan."}
 	}
 	if err != nil {
-		return JobFit{}, dbFailure(err)
+		return nil, nil, nil, dbFailure(err)
 	}
 	var activities []entity.PortfolioActivity
 	if err := db.Where("user_id = ?", userID).Order("start_date DESC, created_at DESC").Limit(maxActivities).Find(&activities).Error; err != nil {
-		return JobFit{}, dbFailure(err)
+		return nil, nil, nil, dbFailure(err)
 	}
-	return fitOf(&check, doc, activities, position), nil
+	return doc, &check, activities, nil
 }

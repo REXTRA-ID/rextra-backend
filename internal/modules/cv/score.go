@@ -73,6 +73,9 @@ type Report struct {
 type Keywords struct {
 	Profession string
 	Names      []string
+	// Job replaces Kamus Karier for a CV version made for one job ad: the
+	// skills and tools that ad asks for.
+	Job []entity.CVJobRequirement
 }
 
 var (
@@ -361,6 +364,9 @@ func cvText(c *entity.CVContent, withSkills bool) string {
 func checkKeywords(c *entity.CVContent, k Keywords) Criterion {
 	cr := Criterion{Key: "keywords", Title: "Kata kunci posisi target", weight: 20,
 		Why: "Sistem ATS dan HRD mencari nama skill yang dibutuhkan posisi itu di dalam CV."}
+	if len(k.Job) > 0 {
+		return cr.countJob(c, k.Job)
+	}
 	if len(k.Names) == 0 {
 		cr.uncheck("Posisi ini belum ada di Kamus Karier, jadi kata kuncinya tidak dinilai.")
 		return cr
@@ -375,6 +381,28 @@ func checkKeywords(c *entity.CVContent, k Keywords) Criterion {
 	found := len(k.Names) - len(missing)
 	cr.share = float64(found) / float64(len(k.Names))
 	cr.Analysis = fmt.Sprintf("%d dari %d skill untuk %s di Kamus Karier ada di CV-mu.", found, len(k.Names), k.Profession)
+	if cr.share >= enoughShare {
+		cr.Status = StatusGood
+		return cr
+	}
+	cr.Status = StatusImprove
+	cr.add("Belum ada di CV: %s. Tambahkan hanya yang benar-benar kamu kuasai.", strings.Join(missing, ", "))
+	return cr
+}
+
+// countJob counts what the job ad asks for, by the same rules as JobFit.
+func (cr Criterion) countJob(c *entity.CVContent, job []entity.CVJobRequirement) Criterion {
+	cr.Title = "Skill yang diminta lowongan"
+	cr.Why = "Sistem ATS dan HRD mencari nama skill di iklan lowongan itu di dalam CV."
+	var missing []string
+	for _, r := range job {
+		if matchRequirement(r, &entity.CVDocument{Content: *c}, nil).Status != JobInCV {
+			missing = append(missing, r.Label)
+		}
+	}
+	found := len(job) - len(missing)
+	cr.share = float64(found) / float64(len(job))
+	cr.Analysis = fmt.Sprintf("%d dari %d skill yang diminta lowongan ini ada di CV-mu.", found, len(job))
 	if cr.share >= enoughShare {
 		cr.Status = StatusGood
 		return cr
@@ -487,6 +515,11 @@ func (s *Service) report(ctx context.Context, doc *entity.CVDocument) (Report, e
 	k, err := s.keywords(ctx, doc.TargetPosition)
 	if err != nil {
 		return Report{}, dbFailure(err)
+	}
+	if doc.Job != nil {
+		if k.Job, err = s.jobSkills(ctx, doc); err != nil {
+			return Report{}, dbFailure(err)
+		}
 	}
 	layout, err := Measure(doc, VariantATS)
 	if err != nil {

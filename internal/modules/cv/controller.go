@@ -270,6 +270,34 @@ func (c *Controller) JobFit(ctx *gin.Context) {
 	ok(ctx, http.StatusOK, fit)
 }
 
+// Tailor makes a CV version for one position of a checked job ad; it costs tokens.
+func (c *Controller) Tailor(ctx *gin.Context) {
+	uid, good := user(ctx)
+	if !good {
+		return
+	}
+	id, good := docID(ctx)
+	var req TailorRequest
+	if !good || !bind(ctx, &req) {
+		return
+	}
+	checkID, err := uuid.Parse(ctx.Param("check_id"))
+	if err != nil {
+		fail(ctx, Failure{Status: http.StatusNotFound, Code: "not_found", Message: "Hasil cek lowongan tidak ditemukan."})
+		return
+	}
+	doc, created, err := c.svc.TailorJob(ctx.Request.Context(), uid, id, checkID, req)
+	if err != nil {
+		fail(ctx, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	withLayout(ctx, status, doc)
+}
+
 // Download serves the PDF of a signed link; it needs no login.
 func (c *Controller) Download(ctx *gin.Context) {
 	out, name, err := c.svc.PDFByToken(ctx.Request.Context(), ctx.Query("token"))
