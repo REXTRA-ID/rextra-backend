@@ -345,3 +345,47 @@ func TestRecordLimit(t *testing.T) {
 		t.Fatalf("over the limit: %v", err)
 	}
 }
+
+func TestOngoingStudyUpdatesTheProfile(t *testing.T) {
+	db := testDB(t)
+	s, ctx, user := NewService(db), context.Background(), newUser(t, db)
+	profile := func() entity.User {
+		var u entity.User
+		if err := db.Take(&u, "id = ?", user).Error; err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	imported := school("sma", 11)
+	imported.ClientID = "1"
+	if _, err := s.Import(ctx, user, []Record{imported}); err != nil {
+		t.Fatal(err)
+	}
+	if u := profile(); u.StudyStatus != "" {
+		t.Fatalf("old phone data must not overwrite the profile: %+v", u)
+	}
+	list, _ := s.List(ctx, user)
+	r := school("sma", 12)
+	r.Program = ""
+	if _, err := s.Update(ctx, user, list.Ongoing.ID, r); err != nil {
+		t.Fatal(err)
+	}
+	if u := profile(); !u.StudyComplete() || u.SchoolType != "sma" || *u.Grade != 12 || u.Major != "Belum ada penjurusan" || u.Semester != nil {
+		t.Fatalf("profile of a school student = %+v", u)
+	}
+	if err := s.Delete(ctx, user, list.Ongoing.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctx, user, college()); err != nil {
+		t.Fatal(err)
+	}
+	if u := profile(); u.StudyStatus != "mahasiswa" || *u.Semester != 5 || u.Institution != "Universitas Gadjah Mada" || u.Grade != nil || u.Major != "" || u.SchoolType != "" {
+		t.Fatalf("profile of a college student = %+v", u)
+	}
+	if _, err := s.Create(ctx, user, graduated()); err != nil {
+		t.Fatal(err)
+	}
+	if u := profile(); *u.Semester != 5 {
+		t.Fatal("a finished study must not touch the profile")
+	}
+}

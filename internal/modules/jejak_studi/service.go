@@ -193,8 +193,11 @@ func (s *Service) Create(ctx context.Context, userID string, r Record) (Record, 
 			return errDeleted
 		}
 		e, err := add(tx, uid, r, entity.EducationEventCreated)
+		if err != nil {
+			return err
+		}
 		out = toRecord(e)
-		return err
+		return syncProfile(tx, e)
 	})
 	return out, err
 }
@@ -225,8 +228,8 @@ func (s *Service) change(ctx context.Context, userID, id string, fn func(tx *gor
 			return err
 		}
 		out = toRecord(e)
-		if event == "" {
-			return nil
+		if err := syncProfile(tx, e); err != nil || event == "" {
+			return err
 		}
 		return writeLog(tx, event, &before, e)
 	})
