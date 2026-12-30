@@ -23,6 +23,7 @@ import (
 	"rextra-backend/internal/modules/exploration"
 	featureRepo "rextra-backend/internal/modules/feature/repository"
 	featureSvc "rextra-backend/internal/modules/feature/service"
+	"rextra-backend/internal/modules/photo"
 	"rextra-backend/internal/modules/portfolio_profile"
 	myjwt "rextra-backend/internal/pkg/jwt"
 
@@ -229,7 +230,7 @@ func TestEveryGatedRouteIsGuarded(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	app, m := gin.New(), middleware.New(db)
 	careerprofile.InitModule(app, db, m)
-	cv.InitModule(app, db, m)
+	cv.InitModule(app, db, m, &photo.Storage{DB: db})
 	career_plan.InitModule(app, db, m)
 	exploration.InitModule(app, db, m)
 	portfolio_profile.InitModule(app, db, m)

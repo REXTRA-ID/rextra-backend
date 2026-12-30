@@ -12,6 +12,9 @@ import (
 	"net/http"
 	"testing"
 
+	"rextra-backend/internal/modules/photo"
+	"rextra-backend/internal/modules/photo/phototest"
+
 	"github.com/google/uuid"
 )
 
@@ -41,7 +44,7 @@ func failureCode(err error) (int, string) {
 func TestPreparePhotoRejects(t *testing.T) {
 	var gifBuf bytes.Buffer
 	_ = gif.Encode(&gifBuf, image.NewPaletted(image.Rect(0, 0, 600, 800), []color.Color{color.White, color.Black}), nil)
-	big := make([]byte, MaxPhotoBytes+1)
+	big := make([]byte, photo.MaxBytes+1)
 	copy(big, pngBytes(t, 600, 800))
 	cases := []struct {
 		name   string
@@ -58,8 +61,8 @@ func TestPreparePhotoRejects(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, _, _, err := PreparePhoto(c.data)
-			status, code := failureCode(err)
+			_, err := photo.Prepare(c.data, photoShape)
+			status, code := failureCode(photoFailure(err))
 			if status != c.status || code != c.code {
 				t.Fatalf("got %d %q (%v), want %d %q", status, code, err, c.status, c.code)
 			}
@@ -75,41 +78,61 @@ func TestPreparePhotoRejectsHugeDimensions(t *testing.T) {
 	// IHDR width/height live at bytes 16..23.
 	b[16], b[17], b[18], b[19] = 0, 0, 0x75, 0x30 // 30000
 	b[20], b[21], b[22], b[23] = 0, 0, 0x9c, 0x40 // 40000
-	_, _, _, err := PreparePhoto(b)
-	if _, code := failureCode(err); code != "photo_format" {
+	_, err := photo.Prepare(b, photoShape)
+	if _, code := failureCode(photoFailure(err)); code != "photo_format" {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestPreparePhotoDownscalesToJPEG(t *testing.T) {
-	out, w, h, err := PreparePhoto(pngBytes(t, 1200, 1600))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w != 600 || h != 800 {
-		t.Fatalf("size %dx%d", w, h)
-	}
-	img, err := jpeg.Decode(bytes.NewReader(out))
-	if err != nil {
-		t.Fatalf("not a jpeg: %v", err)
-	}
-	if b := img.Bounds(); b.Dx() != 600 || b.Dy() != 800 {
-		t.Fatalf("decoded %v", b)
-	}
 	// Slightly off 3:4 (within 2%) is accepted and comes out exactly 600x800.
-	if _, w, h, err = PreparePhoto(pngBytes(t, 606, 800)); err != nil || w != 600 || h != 800 {
-		t.Fatalf("near ratio: %v %dx%d", err, w, h)
+	for _, size := range [][2]int{{1200, 1600}, {606, 800}} {
+		out, err := photo.Prepare(pngBytes(t, size[0], size[1]), photoShape)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := jpeg.Decode(bytes.NewReader(out))
+		if err != nil {
+			t.Fatalf("not a jpeg: %v", err)
+		}
+		if b := img.Bounds(); b.Dx() != 600 || b.Dy() != 800 {
+			t.Fatalf("%v came out as %v", size, b)
+		}
+	}
+}
+
+func inBothStores(t *testing.T, test func(*testing.T, photo.Store)) {
+	t.Run("postgres", func(t *testing.T) { test(t, nil) })
+	t.Run("bucket", func(t *testing.T) { test(t, phototest.New()) })
+}
+
+func TestBucketTroubleIsNotAMissingPhoto(t *testing.T) {
+	db := testDB(t)
+	f, s, store := newAchiever(t, db, 0, 0), NewService(db, nil), phototest.New()
+	s.photos.Objects, store.Down = store, errors.New("down")
+	ctx := context.Background()
+	_, err := s.SavePhoto(ctx, f.user, pngBytes(t, 600, 800), PhotoChecks{})
+	if status, code := failureCode(err); status != 503 || code != "photo_unavailable" {
+		t.Fatalf("save: %v", err)
+	}
+	store.Down = nil
+	_, err = s.SavePhoto(ctx, f.user, pngBytes(t, 600, 800), PhotoChecks{})
+	must(t, err)
+	store.Down = errors.New("down")
+	_, err = s.PhotoImage(ctx, f.user)
+	if status, code := failureCode(err); status != 503 || code != "photo_unavailable" {
+		t.Fatalf("load: %v", err)
 	}
 }
 
 func TestPhotoSaveReplaceDelete(t *testing.T) { inBothStores(t, testPhotoSaveReplaceDelete) }
 
-func testPhotoSaveReplaceDelete(t *testing.T, store photoStore) {
+func testPhotoSaveReplaceDelete(t *testing.T, store photo.Store) {
 	db := testDB(t)
 	f := newAchiever(t, db, 0, 0)
 	other := newAchiever(t, db, 0, 0)
 	s := NewService(db, nil)
-	s.photos = store
+	s.photos.Objects = store
 	ctx := context.Background()
 
 	info, err := s.PhotoInfo(ctx, f.user)

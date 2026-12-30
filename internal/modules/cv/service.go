@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"rextra-backend/internal/entity"
+	"rextra-backend/internal/modules/photo"
 	"rextra-backend/internal/modules/token/expiry"
 	"rextra-backend/internal/pkg/weblink"
 
@@ -104,7 +105,7 @@ type Service struct {
 	scorer Scorer  // same
 	jobs   JobReader
 	tailor Tailor
-	photos photoStore // nil keeps photos in PostgreSQL
+	photos *photo.Storage
 	now    func() time.Time
 }
 
@@ -112,7 +113,7 @@ func NewService(db *gorm.DB, ai Drafter) *Service {
 	scorer, _ := ai.(Scorer)
 	jobs, _ := ai.(JobReader)
 	tailor, _ := ai.(Tailor)
-	return &Service{db: db, ai: ai, scorer: scorer, jobs: jobs, tailor: tailor, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+	return &Service{db: db, photos: &photo.Storage{DB: db}, ai: ai, scorer: scorer, jobs: jobs, tailor: tailor, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
 }
 
 func tooLong(s string, max int) bool { return utf8.RuneCountInString(s) > max }

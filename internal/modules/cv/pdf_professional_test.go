@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"rextra-backend/internal/entity"
+	"rextra-backend/internal/modules/photo"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ import (
 
 func testPhoto(t *testing.T) []byte {
 	t.Helper()
-	img, _, _, err := PreparePhoto(pngBytes(t, 600, 800))
+	img, err := photo.Prepare(pngBytes(t, 600, 800), photoShape)
 	if err != nil {
 		t.Fatal(err)
 	}

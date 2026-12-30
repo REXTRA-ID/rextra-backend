@@ -24,6 +24,7 @@ import (
 	"rextra-backend/internal/modules/pengaturan"
 	"rextra-backend/internal/modules/career_plan"
 	"rextra-backend/internal/modules/persona"
+	"rextra-backend/internal/modules/photo"
 	"rextra-backend/internal/modules/exploration"
 	"rextra-backend/internal/modules/portfolio"
 	"rextra-backend/internal/modules/portfolio_profile"
@@ -127,7 +128,9 @@ func NewRest() RestConfig {
 	portfolio.InitModule(server, db, middleware)
 	portfolio_profile.InitModule(server, db, middleware)
 	profile_link.InitModule(server, db, middleware)
-	cv.InitModule(server, db, middleware)
+	photos := photo.Start(context.Background(), db)
+	photo.InitModule(server, photos, middleware)
+	cv.InitModule(server, db, middleware, photos)
 	exploration.InitModule(server, db, middleware)
 	kenalidiri.InitModule(server, db, middleware, cacheService, exportService)
 	jelajahprofesi.InitModule(server, db, middleware)

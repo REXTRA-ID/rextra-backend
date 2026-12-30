@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"rextra-backend/internal/entity"
+	"rextra-backend/internal/modules/photo"
 	"rextra-backend/internal/utils"
 
 	"github.com/gin-gonic/gin"
@@ -345,32 +346,9 @@ func (c *Controller) SavePhoto(ctx *gin.Context) {
 	if !good {
 		return
 	}
-	// Room for the 5 MB photo plus the form fields; a bigger body is cut off
-	// and then rejected as too large.
-	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, MaxPhotoBytes+(64<<10))
-	fh, err := ctx.FormFile("photo")
+	data, err := photo.FormFile(ctx)
 	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			fail(ctx, photoFailure(http.StatusRequestEntityTooLarge, "photo_too_large", "Ukuran foto maksimal 5 MB."))
-			return
-		}
-		fail(ctx, photoFailure(http.StatusBadRequest, "photo_missing", "Pilih foto dulu."))
-		return
-	}
-	if fh.Size > MaxPhotoBytes {
-		fail(ctx, photoFailure(http.StatusRequestEntityTooLarge, "photo_too_large", "Ukuran foto maksimal 5 MB."))
-		return
-	}
-	file, err := fh.Open()
-	if err != nil {
-		fail(ctx, photoFailure(http.StatusBadRequest, "photo_missing", "Pilih foto dulu."))
-		return
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, MaxPhotoBytes+1))
-	if err != nil {
-		fail(ctx, photoFailure(http.StatusBadRequest, "photo_missing", "Pilih foto dulu."))
+		fail(ctx, photoFailure(err))
 		return
 	}
 	checks := PhotoChecks{

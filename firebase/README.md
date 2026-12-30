@@ -105,14 +105,20 @@ Menyalakannya:
 
 ## Foto di Cloud Storage
 
-Pas foto CV disimpan di bucket privat. Aplikasi tetap mengambilnya lewat
-`GET /api/v1/cv-photo/image`, hanya untuk pemiliknya: tidak ada tautan publik dan
-tidak ada aturan Storage untuk klien. PostgreSQL menyimpan nama berkas acaknya
-(`user_photos.object_key`). Tanpa `PHOTO_BUCKET`, foto disimpan di PostgreSQL.
+Pas foto CV dan foto profil disimpan di bucket privat. Keduanya terpisah:
+mengganti foto profil tidak mengubah CV. Aplikasi mengambilnya lewat
+`GET /api/v1/cv-photo/image` dan `GET /api/v1/profile-photo/image`, hanya untuk
+pemiliknya: tidak ada tautan publik dan tidak ada aturan Storage untuk klien.
+PostgreSQL menyimpan nama berkas acaknya (`object_key` di `user_photos` dan
+`profile_photos`). Tanpa `PHOTO_BUCKET`, foto disimpan di PostgreSQL.
 
 Trigger mencatat berkas yang tidak dipakai lagi di `photo_deletions`, termasuk
 saat akunnya dihapus, dan backend menghapusnya dari bucket dalam sekitar 15
 detik. Kalau bucket sedang bermasalah, penghapusan diulang.
+
+Bucket `rextra-environment-foto` di project `rextra-environment` sudah dibuat
+dengan pengaturan di bawah, dan akun layanan Firebase Admin SDK sudah bisa
+memakainya. Untuk project lain:
 
 1. Buat bucket sendiri, bukan bucket bawaan Firebase: lokasi `asia-southeast2`
    (tidak bisa diganti), kelas Standard, akses seragam, pencegahan akses publik

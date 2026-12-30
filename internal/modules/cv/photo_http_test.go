@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"rextra-backend/internal/modules/photo"
 )
 
 func upload(t *testing.T, app http.Handler, data []byte, fields map[string]string) (*httptest.ResponseRecorder, map[string]any) {
@@ -32,11 +34,11 @@ func upload(t *testing.T, app http.Handler, data []byte, fields map[string]strin
 
 func TestPhotoHTTP(t *testing.T) { inBothStores(t, testPhotoHTTP) }
 
-func testPhotoHTTP(t *testing.T, store photoStore) {
+func testPhotoHTTP(t *testing.T, store photo.Store) {
 	db := testDB(t)
 	f := newAchiever(t, db, 0, 0)
 	svc := NewService(db, nil)
-	svc.photos = store
+	svc.photos.Objects = store
 	app := router(svc, f.user)
 
 	rec, body := call(app, http.MethodGet, "/api/v1/cv-photo", nil)

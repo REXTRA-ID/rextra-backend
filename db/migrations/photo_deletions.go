@@ -1,8 +1,12 @@
 package migrations
 
-import "gorm.io/gorm"
+import (
+	"strings"
 
-// AddPhotoDeletions lets photos live in Cloud Storage. The trigger queues an
+	"gorm.io/gorm"
+)
+
+// AddPhotoDeletions lets photos live in Cloud Storage. The triggers queue an
 // object once no row names it any more, also when the account is deleted and
 // the photo row goes with it.
 func AddPhotoDeletions(db *gorm.DB) error {
@@ -19,13 +23,19 @@ func AddPhotoDeletions(db *gorm.DB) error {
 				ON CONFLICT (object_key) DO UPDATE SET due_at = now();
 			RETURN NULL;
 		END $$`,
-		`DROP TRIGGER IF EXISTS user_photos_deleted ON user_photos`,
-		`CREATE TRIGGER user_photos_deleted AFTER DELETE ON user_photos
-			FOR EACH ROW WHEN (OLD.object_key IS NOT NULL) EXECUTE FUNCTION queue_photo_deletion()`,
-		`DROP TRIGGER IF EXISTS user_photos_replaced ON user_photos`,
-		`CREATE TRIGGER user_photos_replaced AFTER UPDATE ON user_photos
-			FOR EACH ROW WHEN (OLD.object_key IS NOT NULL AND OLD.object_key IS DISTINCT FROM NEW.object_key)
-			EXECUTE FUNCTION queue_photo_deletion()`,
+	}
+	for _, table := range []string{"user_photos", "profile_photos"} {
+		for _, q := range []string{
+			`DROP TRIGGER IF EXISTS {t}_deleted ON {t}`,
+			`CREATE TRIGGER {t}_deleted AFTER DELETE ON {t}
+				FOR EACH ROW WHEN (OLD.object_key IS NOT NULL) EXECUTE FUNCTION queue_photo_deletion()`,
+			`DROP TRIGGER IF EXISTS {t}_replaced ON {t}`,
+			`CREATE TRIGGER {t}_replaced AFTER UPDATE ON {t}
+				FOR EACH ROW WHEN (OLD.object_key IS NOT NULL AND OLD.object_key IS DISTINCT FROM NEW.object_key)
+				EXECUTE FUNCTION queue_photo_deletion()`,
+		} {
+			stmts = append(stmts, strings.ReplaceAll(q, "{t}", table))
+		}
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		for _, q := range stmts {
