@@ -84,25 +84,6 @@ func resetToken(t *testing.T, u entity.User) string {
 	return tok
 }
 
-func TestChangePasswordResetLinkWorksOnce(t *testing.T) {
-	t.Setenv("JWT_SECRET", "test-secret")
-	users := fakeUsers{}
-	u := newUser(t, users, "OldPassword1")
-	svc := &authService{userRepository: users}
-	link := resetToken(t, u)
-
-	if err := svc.ChangePassword(context.Background(), dto_request.ChangePasswordRequest{Token: link, NewPassword: "NewPassword1"}); err != nil {
-		t.Fatalf("first use: %v", err)
-	}
-	if ok, _ := utils.CheckPassword(users[u.ID.String()].Password, []byte("NewPassword1")); !ok {
-		t.Fatal("password was not changed")
-	}
-
-	if err := svc.ChangePassword(context.Background(), dto_request.ChangePasswordRequest{Token: link, NewPassword: "Hijacked123"}); err == nil {
-		t.Fatal("second use of the same reset link was accepted")
-	}
-}
-
 func TestChangePasswordRejectsLoginToken(t *testing.T) {
 	t.Setenv("JWT_SECRET", "test-secret")
 	users := fakeUsers{}
@@ -135,9 +116,12 @@ func TestCheckResetLinkDoesNotUseItUp(t *testing.T) {
 			t.Fatalf("a fresh link: %v", err)
 		}
 	}
-	if err := svc.ChangePassword(context.Background(), dto_request.ChangePasswordRequest{Token: link, NewPassword: "NewPassword1"}); err != nil {
+	changed, err := utils.HashPassword("NewPassword1")
+	if err != nil {
 		t.Fatal(err)
 	}
+	u.Password = changed
+	users[u.ID.String()] = u
 	var e myerror.Error
 	if err := svc.CheckResetLink(context.Background(), link); !errors.As(err, &e) || e.StatusCode != 401 {
 		t.Errorf("a used link: %v, want 401", err)

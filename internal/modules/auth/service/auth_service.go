@@ -29,6 +29,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const verificationSubject = "Verifikasi akun REXTRA"
+
 // claimPasswordPrint holds passwordFingerprint in a reset-password token.
 const claimPasswordPrint = "pwd"
 
@@ -127,7 +129,7 @@ func (s *authService) Register(ctx context.Context, req dto_request.RegisterRequ
 	if err := s.mailService.MakeMail("./internal/pkg/email/template/verification_email.html", map[string]any{
 		"Fullname": createResult.Fullname,
 		"Verify":   token,
-	}).Send(createResult.Email, "Verify Your Account").Error; err != nil {
+	}).Send(createResult.Email, verificationSubject).Error; err != nil {
 		return dto_response.RegisterResponse{}, err
 	}
 
@@ -252,8 +254,18 @@ func (s *authService) ChangePassword(ctx context.Context, req dto_request.Change
 	hashedPassword, err := utils.HashPassword(req.NewPassword)
 	if err != nil { return err }
 	user.Password = hashedPassword
-	_, err = s.userRepository.Update(ctx, nil, user)
-	return err
+
+	// Together: a new password that leaves old logins alive would lock nobody out.
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := s.userRepository.Update(ctx, tx, user); err != nil {
+			return err
+		}
+		return s.sessionRepository.EndAll(ctx, tx, user.ID.String())
+	})
+	if err != nil {
+		return myerror.DatabaseError(err)
+	}
+	return nil
 }
 
 func (s *authService) Login(ctx context.Context, req dto_request.LoginRequest) (dto_response.LoginResponse, error) {
@@ -318,7 +330,7 @@ func (s *authService) SendVerificationEmail(ctx context.Context, email string) e
 	}, 24*time.Hour)
 	if err != nil { return err }
 	token = fmt.Sprintf("%s/auth/verify?token=%s", os.Getenv("APP_URL"), token)
-	if err := s.mailService.MakeMail("./internal/pkg/email/template/verification_email.html", map[string]any{"Fullname": user.Fullname, "Verify": token}).Send(user.Email, "Verify Your Account").Error; err != nil { return err }
+	if err := s.mailService.MakeMail("./internal/pkg/email/template/verification_email.html", map[string]any{"Fullname": user.Fullname, "Verify": token}).Send(user.Email, verificationSubject).Error; err != nil { return err }
 	return nil
 }
 

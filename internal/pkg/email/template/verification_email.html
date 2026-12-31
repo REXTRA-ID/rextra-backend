@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Verify Your Account</title>
+    <title>Verifikasi akun REXTRA</title>
     <style>
       body {
         font-family: Arial, sans-serif;
@@ -76,15 +76,16 @@
 </head>
 <body>
     <div class="container">
-      <h1>Verify Account</h1>
-      <p>Hello, {{ .Fullname | html }}</p>
-      <p>To complete your registration and activate your account, please click the link below:</p>
+      <h1>Verifikasi akun kamu</h1>
+      <p>Halo, {{ .Fullname | html }}</p>
+      <p>Tinggal satu langkah lagi. Ketuk tombol ini untuk mengaktifkan akun REXTRA kamu. Tautannya berlaku 24 jam.</p>
       <div align="center">
-        <a href="{{ .Verify }}" class="button">Verify Your Account</a>
+        <a href="{{ .Verify }}" class="button">Verifikasi akun</a>
       </div>
-      <p>If you are unable to click the link above, please copy and paste the following URL into your web browser:</p>
+      <p>Kalau tombolnya tidak bisa diketuk, salin alamat ini ke browser:</p>
 
-      <p>{{ .Verify }}</p>
+      <p style="word-break: break-all; text-align: left">{{ .Verify }}</p>
+      <p>Tidak merasa mendaftar di REXTRA? Abaikan email ini.</p>
     </div>
   </body>
 </html>

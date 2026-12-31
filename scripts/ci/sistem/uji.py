@@ -23,6 +23,7 @@ BASE = "http://127.0.0.1:18000"
 API = BASE + "/api/v1"
 MAIL = "http://127.0.0.1:18025/api/v1"
 EMAIL, PASSWORD = "uji-sistem@example.com", "Rahasia123"
+NEW_PASSWORD = "RahasiaBaru123"  # Dipakai sejak new_password().
 failures = []
 
 # Rute yang memang boleh dibuka tanpa masuk. Rute baru di luar daftar ini yang
@@ -137,7 +138,33 @@ def sign_up():
     check("token yang sudah keluar ditolak", s == 401, (s, r))
     s, r = call("GET", API + "/auth/me", token=data.get("access_token"))
     check("perangkat lain tetap masuk", s == 200, (s, r))
-    return data.get("access_token") or data.get("token")
+    return new_password() or data.get("access_token")
+
+
+def mail_link(path):
+    """Tautan di email terbaru yang mengarah ke path itu."""
+    for _ in range(20):
+        for m in call("GET", MAIL + "/messages")[1]["messages"]:
+            text = call("GET", MAIL + "/message/" + m["ID"])[1]["HTML"]
+            if link := re.search(r"http://127\.0\.0\.1:18000/api/v1" + path + r"\?token=([\w.\-]+)", text):
+                return link
+        time.sleep(1)
+
+
+def new_password():
+    """Ganti kata sandi lewat email: semua perangkat keluar. Hasilnya token baru."""
+    before = (call("POST", API + "/auth/login", {"email": EMAIL, "password": PASSWORD})[1].get("data") or {}).get("access_token")
+    s, r = call("POST", API + "/auth/forget", {"email": EMAIL})
+    link = mail_link("/auth/reset")
+    if not check("email ganti kata sandi sampai", s == 200 and link, (s, r)):
+        return None
+    s, r = call("POST", API + "/auth/change?token=" + link.group(1), {"new_password": NEW_PASSWORD})
+    check("ganti kata sandi", s == 200, (s, r))
+    s, r = call("GET", API + "/auth/me", token=before)
+    check("kata sandi baru mengeluarkan semua perangkat", s == 401, (s, r))
+    s, r = call("POST", API + "/auth/login", {"email": EMAIL, "password": NEW_PASSWORD})
+    check("masuk dengan kata sandi baru", s == 200, (s, r))
+    return (r.get("data") or {}).get("access_token")
 
 
 def kenali_diri(token):
@@ -195,7 +222,7 @@ def delete_account(token):
     s, r = call("DELETE", API + "/auth/me", {"confirm": "HAPUS"}, token)
     check("hapus akun", s == 200, (s, r))
     check("token lama tidak berlaku", call("GET", API + "/auth/me", token=token)[0] == 401)
-    s, r = call("POST", API + "/auth/login", {"email": EMAIL, "password": PASSWORD})
+    s, r = call("POST", API + "/auth/login", {"email": EMAIL, "password": NEW_PASSWORD})
     check("tidak bisa masuk lagi", s >= 400, (s, r))
     left = sql("SELECT count(*) FROM users")
     check("tidak ada akun tersisa, termasuk akun contoh", left == "0", left)
