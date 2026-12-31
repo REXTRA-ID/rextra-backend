@@ -13,6 +13,7 @@ curl https://DOMAIN-API/api/siap      # {"message":"siap"}
 | Perintah | Guna |
 | --- | --- |
 | `./pasang.sh` | memasang `main` terbaru; versi lama dinyalakan lagi bila gagal |
+| `git pull` | memperbarui folder ini sendiri, sebelum `./pasang.sh` |
 | `./pasang.sh <commit> <commit>` | memasang versi backend dan REXTRA-AI tertentu |
 | `./cadangkan.sh` | cadangan database, disimpan 14 hari |
 | `./uji-cadangan.sh` | memastikan cadangan terbaru bisa dipulihkan |

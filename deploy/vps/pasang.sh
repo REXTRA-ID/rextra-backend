@@ -6,6 +6,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -f .env ] || { echo "Salin env.contoh menjadi .env dan isi dulu." >&2; exit 1; }
+isi() { sed -n "s/^$1=//p" .env; }
+penyedia=$(isi AI_PROVIDER)
+penyedia=${penyedia:-gemini}
+for k in API_DOMAIN DB_PASS JWT_SECRET CV_INTERNAL_KEY "${penyedia^^}_API_KEY"; do
+  [ -n "$(isi "$k")" ] || { echo "$k di .env masih kosong." >&2; exit 1; }
+done
 exec 9> .kunci
 flock -n 9 || { echo "Pemasangan lain sedang berjalan." >&2; exit 1; }
 
