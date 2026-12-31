@@ -175,9 +175,11 @@ func registerUser(req dto_request.RegisterRequest, passwordHash string) (entity.
 
 func (s *authService) Verify(ctx context.Context, token string) error {
 	payloadToken, err := myjwt.GetPayloadForPurpose(token, myjwt.PurposeVerifyEmail)
-	if err != nil { return err }
+	if err != nil { return myerror.InvalidToken() }
 
 	user, err := s.userRepository.GetByEmail(ctx, nil, payloadToken["email"])
+	// The account was deleted after the email was sent.
+	if errors.Is(err, gorm.ErrRecordNotFound) { return myerror.InvalidToken() }
 	if err != nil { return err }
 
 	if err := s.grantStandardMembership(ctx, user.ID); err != nil {
