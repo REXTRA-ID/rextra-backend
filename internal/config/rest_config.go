@@ -10,6 +10,7 @@ import (
 	"rextra-backend/db"
 
 	"rextra-backend/internal/middleware"
+	"rextra-backend/internal/modules/account"
 	"rextra-backend/internal/modules/access"
 	"rextra-backend/internal/modules/access_check"
 	"rextra-backend/internal/modules/token/expiry"
@@ -77,6 +78,7 @@ func NewRest() RestConfig {
 
 	// 1. Initialize Base & Master Data Modules
 	auth.InitModule(server, db, middleware, mailerService)
+	account.InitModule(server, db, middleware)
 	user.InitModule(server, db, middleware)
 	action_category.InitModule(server, db, middleware)
 	feature.InitModule(server, db, middleware)

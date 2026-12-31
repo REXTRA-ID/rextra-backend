@@ -221,6 +221,26 @@ func TestDeletedRowsRemoveTheirDocuments(t *testing.T) {
 	}
 }
 
+func TestPurchaseOfADeletedAccountLosesItsDocument(t *testing.T) {
+	db := testDB(t)
+	f := &fakeStore{docs: map[string]map[string]any{}}
+	w := worker{db, f}
+	user := newWallet(t, db, 1)
+	pay := newPayment(t, db, user)
+	drain(t, w)
+	path := "users/" + user + "/payments/" + pay
+	if f.docs[path] == nil {
+		t.Fatal("no document to begin with")
+	}
+	exec(t, db, "DELETE FROM token_wallet WHERE user_id = ?", user)
+	exec(t, db, "DELETE FROM users WHERE id = ?", user)
+	exec(t, db, "INSERT INTO realtime_outbox (topic, entity_id, user_id) VALUES ('payment', ?, ?)", pay, user)
+	drain(t, w)
+	if f.docs[path] != nil {
+		t.Fatal("the purchase row stays, its document must not")
+	}
+}
+
 func TestOnlyOneServerMirrors(t *testing.T) {
 	db := testDB(t)
 	ctx, stop := context.WithCancel(context.Background())

@@ -11,7 +11,8 @@ import (
 type Middleware struct {
 	db *gorm.DB
 
-	// lookupRole returns the user's current role from the database. It is a
+	// lookupRole returns the user's current role from the database, or
+	// gorm.ErrRecordNotFound once the account is deleted. It is a
 	// field so tests can replace it without a database.
 	lookupRole func(ctx context.Context, userID string) (string, error)
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 	"fmt"
+	"log"
 	"math"
 	"time"
 
@@ -116,6 +117,18 @@ func (s *paymentTransactionService) settlePaid(ctx context.Context, transactionI
 		case entity.PaymentStatusPending, entity.PaymentStatusCanceled, entity.PaymentStatusExpired:
 		default:
 			return nil
+		}
+		// The account was deleted after the bill was made: there is nobody to
+		// activate for, so record the money for a refund.
+		var owners int64
+		if err := tx.Model(&entity.User{}).Where("id = ?", trx.UserID).Count(&owners).Error; err != nil { return err }
+		if owners == 0 {
+			log.Printf("[PAYMENT] %s was paid after its account was deleted: refund needed", trx.TransactionID)
+			trx.MarkPaid(paidAt, rawBody)
+			note := "Akun sudah dihapus sebelum pembayaran masuk. Dana perlu dikembalikan."
+			trx.CancelNote = &note
+			_, err := s.paymentRepo.Update(ctx, tx, trx)
+			return err
 		}
 		return s.activatePaid(ctx, tx, trx, paidAt, rawBody)
 	})

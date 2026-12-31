@@ -120,7 +120,7 @@ func (w worker) mirror(ctx context.Context, c change) error {
 }
 
 // document returns the path and the current content, or nil content when the
-// row is gone. Only what the app needs as a signal is mirrored.
+// row or its owner's account is gone. Only what the app needs as a signal is mirrored.
 func (w worker) document(ctx context.Context, c change) (string, map[string]any, error) {
 	db := w.db.WithContext(ctx)
 	switch c.Topic {
@@ -138,7 +138,7 @@ func (w worker) document(ctx context.Context, c change) (string, map[string]any,
 		}
 		path := "users/" + c.UserID + "/payments/" + c.EntityID
 		var row entity.PaymentTransactions
-		err := db.Select("payment_status").Where("transaction_id = ?", c.EntityID).Take(&row).Error
+		err := db.Select("payment_status").Where("transaction_id = ? AND user_id IN (SELECT id FROM users)", c.EntityID).Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return path, nil, nil
 		}

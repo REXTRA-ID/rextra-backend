@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -106,5 +107,29 @@ func TestAuthenticateStoresTokenForDownstreamCalls(t *testing.T) {
 
 	if forwarded != tok {
 		t.Errorf("token in request context = %q, want the caller's token", forwarded)
+	}
+}
+
+func TestDeletedAccountsTokenIsRefused(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	gin.SetMode(gin.TestMode)
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"exists":        {nil, http.StatusOK},
+		"deleted":       {gorm.ErrRecordNotFound, http.StatusUnauthorized},
+		"database down": {errors.New("down"), http.StatusInternalServerError},
+	} {
+		m := Middleware{lookupRole: func(context.Context, string) (string, error) { return "USER", tc.err }}
+		r := gin.New()
+		r.GET("/x", m.Authenticate(), func(c *gin.Context) { c.Status(http.StatusOK) })
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header.Set("Authorization", "Bearer "+token(t, map[string]string{"user_id": "u", myjwt.ClaimPurpose: myjwt.PurposeAccess}))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("%s: %d, want %d", name, rec.Code, tc.want)
+		}
 	}
 }

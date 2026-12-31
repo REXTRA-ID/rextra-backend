@@ -1,12 +1,14 @@
 package middleware
 
 import (
+	"errors"
 	myerror "rextra-backend/internal/pkg/error"
 	myjwt "rextra-backend/internal/pkg/jwt"
 	"rextra-backend/internal/pkg/response"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const (
@@ -46,6 +48,19 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken())
 			res.SendWithAbort(ctx)
 			return
+		}
+
+		// A token outlives its account by up to a week; a deleted user must not
+		// be able to write new rows with it.
+		if m.lookupRole != nil {
+			if _, err := m.lookupRole(ctx.Request.Context(), idToken["user_id"]); err != nil {
+				failure := myerror.DatabaseError(err)
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					failure = myerror.InvalidToken()
+				}
+				response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, failure).SendWithAbort(ctx)
+				return
+			}
 		}
 
 		ctx.Set("token", authHeader)

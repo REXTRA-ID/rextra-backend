@@ -50,8 +50,8 @@ siapkan() {
   done
   peran "$API_SA" roles/cloudsql.client
   peran "$AI_SA" roles/cloudsql.client
-  # Login Google membaca akun Firebase tanpa berkas kunci.
-  peran "$API_SA" roles/firebaseauth.viewer
+  # Login Google membaca akun Firebase, dan hapus akun menghapusnya.
+  peran "$API_SA" roles/firebaseauth.admin
 
   # Edisi Enterprise: hanya edisi ini yang punya mesin kecil. Batas koneksi
   # dinaikkan karena saat rilis versi lama dan baru menyala bersamaan.
