@@ -133,3 +133,39 @@ func TestDeletedAccountsTokenIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthenticateChecksTheSession(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	gin.SetMode(gin.TestMode)
+	for name, tc := range map[string]struct {
+		sid    string
+		active bool
+		err    error
+		want   int
+	}{
+		"active":                       {sid: "s1", active: true, want: 200},
+		"signed out":                   {sid: "s1", want: 401},
+		"database down":                {sid: "s1", err: errors.New("db down"), want: 500},
+		"token from before this check": {want: 200},
+	} {
+		m := Middleware{lookupSession: func(_ context.Context, sid, user string) (bool, error) {
+			if sid != "s1" || user != "u" {
+				t.Errorf("%s: asked for %q of %q", name, sid, user)
+			}
+			return tc.active, tc.err
+		}}
+		r := gin.New()
+		r.GET("/", m.Authenticate(), func(c *gin.Context) { c.Status(http.StatusOK) })
+		claims := map[string]string{"user_id": "u", myjwt.ClaimPurpose: myjwt.PurposeAccess}
+		if tc.sid != "" {
+			claims[myjwt.ClaimSession] = tc.sid
+		}
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer "+token(t, claims))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%s: got %d, want %d", name, w.Code, tc.want)
+		}
+	}
+}

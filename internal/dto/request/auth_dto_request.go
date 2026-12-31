@@ -38,7 +38,8 @@ type (
 	}
 
 	LogoutRequest struct {
-		RefreshToken string `json:"refresh_token" binding:"required"`
+		// Optional: the access token already names its session.
+		RefreshToken string `json:"refresh_token"`
 	}
 
 	SendVerificationRequest struct {

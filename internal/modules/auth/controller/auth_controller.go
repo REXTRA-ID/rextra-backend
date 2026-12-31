@@ -23,6 +23,7 @@ type (
 		SetBirthDate(ctx *gin.Context)
 		LoginWithGoogle(ctx *gin.Context)
 		Logout(ctx *gin.Context)
+		ResetPage(ctx *gin.Context)
 	}
 
 	authController struct {
@@ -79,6 +80,17 @@ func (c *authController) Verify(ctx *gin.Context) {
 		return
 	}
 	res.Send(ctx)
+}
+
+// ResetPage is where the link in the reset email lands. It only checks the
+// link; the new password is set in the app or on the web.
+func (c *authController) ResetPage(ctx *gin.Context) {
+	token := ctx.Query("token")
+	res := response.NewSuccess("reset link is valid", nil)
+	if err := c.authService.CheckResetLink(ctx.Request.Context(), token); err != nil {
+		res = response.NewFailed("failed open reset link", err)
+	}
+	sendResetPage(ctx, token, res)
 }
 
 func (h *authController) SendVerificationEmail(ctx *gin.Context) {
@@ -205,12 +217,9 @@ func (c *authController) LoginWithGoogle(ctx *gin.Context) {
 
 func (c *authController) Logout(ctx *gin.Context) {
 	var req dto_request.LogoutRequest
-	if err := ctx.ShouldBind(&req); err != nil {
-		response.NewFailed("failed get data from body", myerror.InvalidRequest(err)).Send(ctx)
-		return
-	}
+	_ = ctx.ShouldBindJSON(&req) // the app sends no body
 
-	if err := c.authService.Logout(ctx.Request.Context(), req); err != nil {
+	if err := c.authService.Logout(ctx.Request.Context(), ctx.GetString("user_id"), ctx.GetString("session_id"), req.RefreshToken); err != nil {
 		response.NewFailed("failed logout", err).Send(ctx)
 		return
 	}

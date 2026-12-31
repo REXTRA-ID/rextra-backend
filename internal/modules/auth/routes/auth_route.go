@@ -18,6 +18,7 @@ func ServeAuth(app *gin.Engine, authcontroller controller.AuthController, middle
 		routes.GET("/verify", authcontroller.Verify)
 		routes.POST("/send-email", authcontroller.SendVerificationEmail)
 		routes.POST("/forget", authcontroller.ForgetPassword)
+		routes.GET("/reset", authcontroller.ResetPage)
 		routes.POST("/change", authcontroller.ChangePassword)
 		routes.GET("/me", middleware.Authenticate(), authcontroller.Me)
 		routes.PUT("/me/study", middleware.Authenticate(), authcontroller.UpdateStudy)

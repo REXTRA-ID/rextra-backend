@@ -239,14 +239,6 @@ All authentication routes are prefixed with `/api/v1/auth`.
 
 - **Endpoint**: `DELETE /api/v1/auth/logout`
 - **Authentication**: Required (`Authenticate()` middleware)
-- **Description**: Logs out the user by invalidating their refresh token.
-- **Flow**:
-  1. Finds the session in the database using the `refresh_token`.
-  2. Marks the session as inactive and then deletes it.
-- **Request Body**:
-  ```json
-  {
-    "refresh_token": "database-refresh-token"
-  }
-  ```
+- **Description**: Ends the login that the access token belongs to. That token stops working at once; other devices stay signed in.
+- **Request Body**: optional. `{"refresh_token": "..."}` also ends the login with that refresh token, if it belongs to the same user.
 - **Success Response (200)**: A success message.

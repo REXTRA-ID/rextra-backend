@@ -25,6 +25,7 @@ func main() {
 		return
 	}
 
+	mylog.MaskOutput()
 	_ = godotenv.Load(ENV_FILE)
 
 	if err := myjwt.CheckConfig(); err != nil {

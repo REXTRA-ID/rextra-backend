@@ -21,6 +21,10 @@ const (
 	PurposeResetPassword = "reset_password"
 )
 
+// ClaimSession holds the id of the login session an access token belongs to;
+// the token stops working when that session ends.
+const ClaimSession = "sid"
+
 var errMissingSecret = errors.New("JWT_SECRET is not set")
 
 // CheckConfig reports whether the signing secret is configured. Call it at startup.

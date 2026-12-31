@@ -63,10 +63,25 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 			}
 		}
 
+		// Tokens issued before the session claim existed have none; they run out
+		// within a week.
+		if sid := idToken[myjwt.ClaimSession]; sid != "" && m.lookupSession != nil {
+			active, err := m.lookupSession(ctx.Request.Context(), sid, idToken["user_id"])
+			if err != nil {
+				response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.DatabaseError(err)).SendWithAbort(ctx)
+				return
+			}
+			if !active {
+				response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken()).SendWithAbort(ctx)
+				return
+			}
+		}
+
 		ctx.Set("token", authHeader)
 		ctx.Request = ctx.Request.WithContext(myjwt.ContextWithToken(ctx.Request.Context(), authHeader))
 		ctx.Set("payload", idToken)
 		ctx.Set("user_id", idToken["user_id"])
+		ctx.Set("session_id", idToken[myjwt.ClaimSession])
 		ctx.Set("email", idToken["email"])
 		ctx.Set("role", idToken["role"])
 		ctx.Set("membership", idToken["membership"])

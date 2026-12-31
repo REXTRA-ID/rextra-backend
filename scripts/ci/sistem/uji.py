@@ -31,6 +31,7 @@ PUBLIC = {
     "GET /api/ping", "GET /api/siap", "GET /hapus-akun", "GET /privasi", "GET /syarat",
     "POST /api/v1/auth/login", "POST /api/v1/auth/register", "GET /api/v1/auth/verify",
     "POST /api/v1/auth/send-email", "POST /api/v1/auth/forget", "POST /api/v1/auth/change",
+    "GET /api/v1/auth/reset",  # halaman dari tautan email, hanya memeriksa tautannya
     "POST /api/v1/auth/google",
     "GET /api/v1/token/bundle", "GET /api/v1/token/bundle/:id",  # daftar harga
     "GET /api/v1/p/:code",  # portofolio yang dibagikan pemiliknya
@@ -129,6 +130,13 @@ def sign_up():
     s, r = call("POST", API + "/auth/login", {"email": EMAIL, "password": PASSWORD})
     check("masuk setelah verifikasi", s == 200, (s, r))
     data = r.get("data") or {}
+    other = (call("POST", API + "/auth/login", {"email": EMAIL, "password": PASSWORD})[1].get("data") or {}).get("access_token")
+    s, r = call("DELETE", API + "/auth/logout", token=other)
+    check("keluar dari satu perangkat", s == 200, (s, r))
+    s, r = call("GET", API + "/auth/me", token=other)
+    check("token yang sudah keluar ditolak", s == 401, (s, r))
+    s, r = call("GET", API + "/auth/me", token=data.get("access_token"))
+    check("perangkat lain tetap masuk", s == 200, (s, r))
     return data.get("access_token") or data.get("token")
 
 

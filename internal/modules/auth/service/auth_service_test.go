@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	dto_request "rextra-backend/internal/dto/request"
 	"rextra-backend/internal/entity"
+	myerror "rextra-backend/internal/pkg/error"
 	myjwt "rextra-backend/internal/pkg/jwt"
 	"rextra-backend/internal/utils"
 
@@ -118,5 +120,26 @@ func TestChangePasswordRejectsLoginToken(t *testing.T) {
 
 	if err := svc.ChangePassword(context.Background(), dto_request.ChangePasswordRequest{Token: access, NewPassword: "Hijacked123"}); err == nil {
 		t.Fatal("login token was accepted as a reset link")
+	}
+}
+
+func TestCheckResetLinkDoesNotUseItUp(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	users := fakeUsers{}
+	u := newUser(t, users, "OldPassword1")
+	svc := &authService{userRepository: users}
+	link := resetToken(t, u)
+
+	for range 2 {
+		if err := svc.CheckResetLink(context.Background(), link); err != nil {
+			t.Fatalf("a fresh link: %v", err)
+		}
+	}
+	if err := svc.ChangePassword(context.Background(), dto_request.ChangePasswordRequest{Token: link, NewPassword: "NewPassword1"}); err != nil {
+		t.Fatal(err)
+	}
+	var e myerror.Error
+	if err := svc.CheckResetLink(context.Background(), link); !errors.As(err, &e) || e.StatusCode != 401 {
+		t.Errorf("a used link: %v, want 401", err)
 	}
 }

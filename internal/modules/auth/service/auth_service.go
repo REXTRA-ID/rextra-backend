@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 	"fmt"
-	"log"
 
 	dto_request "rextra-backend/internal/dto/request"
 	dto_response "rextra-backend/internal/dto/response"
@@ -48,7 +47,10 @@ type (
 		UpdateStudy(ctx context.Context, userId string, req dto_request.UpdateStudyRequest) (dto_response.GetMe, error)
 		SetBirthDate(ctx context.Context, userId string, req dto_request.SetBirthDateRequest) (dto_response.GetMe, error)
 		SendVerificationEmail(ctx context.Context, email string) error
-		Logout(ctx context.Context, req dto_request.LogoutRequest) error
+		// CheckResetLink reports whether a reset link still works, without using it.
+		CheckResetLink(ctx context.Context, token string) error
+		// Logout ends one login of the user; its access token stops working.
+		Logout(ctx context.Context, userID, sessionID, refreshToken string) error
 		LoginWithGoogle(ctx context.Context, idToken string) (dto_response.LoginResponse, error)
 	}
 
@@ -204,11 +206,11 @@ func (s *authService) ForgetPassword(ctx context.Context, req dto_request.Forget
 	}, 24*time.Hour)
 	if err != nil { return err }
 
-	token = fmt.Sprintf("%s/change-password?token=%s", os.Getenv("FE_URL"), token)
+	token = fmt.Sprintf("%s/auth/reset?token=%s", os.Getenv("APP_URL"), token)
 	if err := s.mailService.MakeMail("./internal/pkg/email/template/forget_password_email.html", map[string]any{
 		"Fullname": user.Fullname,
 		"Link":     token,
-	}).Send(user.Email, "Forget Password").Error; err != nil { return err }
+	}).Send(user.Email, "Buat kata sandi baru REXTRA").Error; err != nil { return err }
 	return nil
 }
 
@@ -220,19 +222,32 @@ func passwordFingerprint(passwordHash string) string {
 	return hex.EncodeToString(sum[:])[:32]
 }
 
-func (s *authService) ChangePassword(ctx context.Context, req dto_request.ChangePasswordRequest) error {
-	payload, err := myjwt.GetPayloadForPurpose(req.Token, myjwt.PurposeResetPassword)
-	if err != nil { return myerror.InvalidToken() }
+func (s *authService) CheckResetLink(ctx context.Context, token string) error {
+	_, err := s.resetUser(ctx, token)
+	return err
+}
+
+// resetUser returns the account a reset link still works for.
+func (s *authService) resetUser(ctx context.Context, token string) (entity.User, error) {
+	payload, err := myjwt.GetPayloadForPurpose(token, myjwt.PurposeResetPassword)
+	if err != nil { return entity.User{}, myerror.InvalidToken() }
 
 	user, err := s.userRepository.GetById(ctx, nil, payload["user_id"])
-	if err != nil { return myerror.InvalidToken() }
+	if errors.Is(err, gorm.ErrRecordNotFound) { return entity.User{}, myerror.InvalidToken() }
+	if err != nil { return entity.User{}, myerror.DatabaseError(err) }
 
 	if subtle.ConstantTimeCompare(
 		[]byte(payload[claimPasswordPrint]),
 		[]byte(passwordFingerprint(user.Password)),
 	) != 1 {
-		return myerror.InvalidToken()
+		return entity.User{}, myerror.InvalidToken()
 	}
+	return user, nil
+}
+
+func (s *authService) ChangePassword(ctx context.Context, req dto_request.ChangePasswordRequest) error {
+	user, err := s.resetUser(ctx, req.Token)
+	if err != nil { return err }
 
 	hashedPassword, err := utils.HashPassword(req.NewPassword)
 	if err != nil { return err }
@@ -242,61 +257,48 @@ func (s *authService) ChangePassword(ctx context.Context, req dto_request.Change
 }
 
 func (s *authService) Login(ctx context.Context, req dto_request.LoginRequest) (dto_response.LoginResponse, error) {
-	log.Println("[DEBUG] Start Login Process")
-	
 	user, err := s.userRepository.GetByEmail(ctx, nil, req.Email)
 	if err != nil {
-		log.Printf("[DEBUG] User not found: %v\n", err)
 		if errors.Is(err, gorm.ErrRecordNotFound) { return dto_response.LoginResponse{}, myerror.InvalidCreds() }
 		return dto_response.LoginResponse{}, err
 	}
 
-	log.Printf("[DEBUG] User found: %s\n", user.Email)
-
 	if !user.IsVerified { 
-		log.Println("[DEBUG] User not verified")
 		return dto_response.LoginResponse{}, myerror.New("user is not verify", myerror.Error_Unauthorized) 
 	}
 
 	checkPassword, err := utils.CheckPassword(user.Password, []byte(req.Password))
 	if !checkPassword || err != nil { 
-		log.Println("[DEBUG] Invalid Password")
 		return dto_response.LoginResponse{}, myerror.InvalidCreds() 
 	}
 
-	log.Println("[DEBUG] Password Match, generating token...")
-
+	sessionID := uuid.NewString()
 	accessToken, err := myjwt.GenerateToken(map[string]string{
 		"user_id": user.ID.String(),
 		"email":   user.Email,
 		"role":    string(user.Role),
 		myjwt.ClaimPurpose: myjwt.PurposeAccess,
+		myjwt.ClaimSession: sessionID,
 	}, SessionDuration)
 	if err != nil { 
-		log.Printf("[DEBUG] GenerateToken failed: %v\n", err)
 		return dto_response.LoginResponse{}, err 
 	}
-
-	log.Println("[DEBUG] Access Token generated")
 
 	token, err := utils.RandomData(32)
 	if err != nil { return dto_response.LoginResponse{}, myerror.ProcessingError(err) }
 
 	if s.sessionRepository == nil {
-		log.Println("[DEBUG] sessionRepository is NIL!")
 		return dto_response.LoginResponse{}, errors.New("internal server error: session repository nil")
 	}
 
 	refreshToken, err := s.sessionRepository.Create(ctx, nil, entity.SessionToken{
-		UserID: user.ID.String(), Token: token, ExpiresAt: time.Now().Add(SessionDuration),
+		ID: sessionID, UserID: user.ID.String(), Token: token, ExpiresAt: time.Now().Add(SessionDuration),
 		IsActive: true, AuthProvider: "local", DeviceInfo: nil,
 	})
 	if err != nil { 
-		log.Printf("[DEBUG] Create session failed: %v\n", err)
 		return dto_response.LoginResponse{}, myerror.DatabaseError(err) 
 	}
 
-	log.Println("[DEBUG] Login Successful")
 	return dto_response.LoginResponse{AccessToken: accessToken, RefreshToken: refreshToken.Token, Role: string(user.Role)}, nil
 }
 
@@ -320,14 +322,11 @@ func (s *authService) SendVerificationEmail(ctx context.Context, email string) e
 	return nil
 }
 
-func (s *authService) Logout(ctx context.Context, req dto_request.LogoutRequest) error {
-	session, err := s.sessionRepository.GetByToken(ctx, nil, req.RefreshToken)
-	if err != nil { return myerror.DatabaseError(err) }
-	if !session.IsActive { return myerror.New("session already inactive", myerror.Error_InvalidRequest) }
-	session.IsActive = false
-	_, err = s.sessionRepository.Update(ctx, nil, session)
-	if err != nil { return myerror.DatabaseError(err) }
-	return s.sessionRepository.Delete(ctx, nil, session)
+func (s *authService) Logout(ctx context.Context, userID, sessionID, refreshToken string) error {
+	if err := s.sessionRepository.End(ctx, userID, sessionID, refreshToken); err != nil {
+		return myerror.DatabaseError(err)
+	}
+	return nil
 }
 
 // grantStandardMembership gives a newly verified user the free Standard plan.
@@ -416,11 +415,13 @@ func (s *authService) LoginWithGoogle(ctx context.Context, idToken string) (dto_
 		}
 	}
 
+	sessionID := uuid.NewString()
 	accessToken, err := myjwt.GenerateToken(map[string]string{
 		"user_id":          user.ID.String(),
 		"email":            user.Email,
 		"role":             string(user.Role),
 		myjwt.ClaimPurpose: myjwt.PurposeAccess,
+		myjwt.ClaimSession: sessionID,
 	}, SessionDuration)
 	if err != nil {
 		return dto_response.LoginResponse{}, err
@@ -431,6 +432,7 @@ func (s *authService) LoginWithGoogle(ctx context.Context, idToken string) (dto_
 		return dto_response.LoginResponse{}, myerror.ProcessingError(err)
 	}
 	session, err := s.sessionRepository.Create(ctx, nil, entity.SessionToken{
+		ID:           sessionID,
 		UserID:       user.ID.String(),
 		Token:        token,
 		ExpiresAt:    time.Now().Add(SessionDuration),

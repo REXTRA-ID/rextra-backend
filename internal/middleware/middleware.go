@@ -15,6 +15,9 @@ type Middleware struct {
 	// gorm.ErrRecordNotFound once the account is deleted. It is a
 	// field so tests can replace it without a database.
 	lookupRole func(ctx context.Context, userID string) (string, error)
+
+	// lookupSession reports whether this login of the user has not ended.
+	lookupSession func(ctx context.Context, sessionID, userID string) (bool, error)
 }
 
 func New(db *gorm.DB) Middleware {
@@ -26,6 +29,12 @@ func New(db *gorm.DB) Middleware {
 				return "", err
 			}
 			return string(user.Role), nil
+		},
+		lookupSession: func(ctx context.Context, sessionID, userID string) (bool, error) {
+			var n int64
+			err := db.WithContext(ctx).Model(&entity.SessionToken{}).
+				Where("id = ? AND user_id = ? AND is_active", sessionID, userID).Count(&n).Error
+			return n > 0, err
 		},
 	}
 }

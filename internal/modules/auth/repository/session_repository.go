@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"rextra-backend/internal/entity"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -10,9 +11,8 @@ import (
 type (
 	SessionRepository interface {
 		Create(ctx context.Context, tx *gorm.DB, session entity.SessionToken) (entity.SessionToken, error)
-		GetByToken(ctx context.Context, tx *gorm.DB, token string) (entity.SessionToken, error)
-		Update(ctx context.Context, tx *gorm.DB, session entity.SessionToken) (entity.SessionToken, error)
-		Delete(ctx context.Context, tx *gorm.DB, session entity.SessionToken) error
+		// End signs the user out of the login with this id or refresh token.
+		End(ctx context.Context, userID, sessionID, refreshToken string) error
 	}
 
 	sessionRepository struct {
@@ -36,39 +36,8 @@ func (r *sessionRepository) Create(ctx context.Context, tx *gorm.DB, session ent
 	return session, nil
 }
 
-func (r *sessionRepository) GetByToken(ctx context.Context, tx *gorm.DB, token string) (entity.SessionToken, error) {
-	if tx == nil {
-		tx = r.db
-	}
-
-	var session entity.SessionToken
-	if err := tx.WithContext(ctx).Take(&session, "token = ?", token).Error; err != nil {
-		return entity.SessionToken{}, err
-	}
-
-	return session, nil
-}
-
-func (r *sessionRepository) Update(ctx context.Context, tx *gorm.DB, session entity.SessionToken) (entity.SessionToken, error) {
-	if tx == nil {
-		tx = r.db
-	}
-
-	if err := tx.WithContext(ctx).Save(&session).Error; err != nil {
-		return entity.SessionToken{}, err
-	}
-
-	return session, nil
-}
-
-func (r *sessionRepository) Delete(ctx context.Context, tx *gorm.DB, session entity.SessionToken) error {
-	if tx == nil {
-		tx = r.db
-	}
-
-	if err := tx.WithContext(ctx).Delete(&session).Error; err != nil {
-		return err
-	}
-
-	return nil
+func (r *sessionRepository) End(ctx context.Context, userID, sessionID, refreshToken string) error {
+	return r.db.WithContext(ctx).Model(&entity.SessionToken{}).
+		Where("user_id = ? AND (id::text = ? OR token = ?)", userID, sessionID, refreshToken).
+		Updates(map[string]any{"is_active": false, "deleted_at": time.Now()}).Error
 }

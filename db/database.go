@@ -2,14 +2,18 @@ package db
 
 import (
 	"fmt"
+	"io"
+	"log"
 	mylog "rextra-backend/internal/pkg/logger"
 
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func dsn() string {
@@ -35,6 +39,19 @@ func dsn() string {
 	)
 }
 
+// queryLog writes slow and failed queries with ? in place of their values, which
+// can be names, email addresses or passwords. A row that is not there is not a
+// failure.
+func queryLog(w io.Writer) logger.Interface {
+	return logger.New(log.New(mylog.Masked(w), "\r\n", log.LstdFlags), logger.Config{
+		SlowThreshold:             200 * time.Millisecond,
+		LogLevel:                  logger.Warn,
+		IgnoreRecordNotFoundError: true,
+		ParameterizedQueries:      true,
+		Colorful:                  true,
+	})
+}
+
 func New() *gorm.DB {
 
 	fmt.Println(mylog.ColorizeInfo("\n=========== Setup Database ==========="))
@@ -43,7 +60,7 @@ func New() *gorm.DB {
 	db, err := gorm.Open(postgres.New(postgres.Config{
 		DSN:                  dsn(),
 		PreferSimpleProtocol: true,
-	}), &gorm.Config{})
+	}), &gorm.Config{Logger: queryLog(os.Stdout)})
 	if err != nil {
 		mylog.Errorf("Failed connect to database")
 		mylog.Panicf("Failed connect to database")
