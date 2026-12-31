@@ -1,0 +1,6 @@
+.env
+.kunci
+.versi
+rclone.conf
+cadangan/
+sumber/

@@ -1,0 +1,109 @@
+# Seluruh server REXTRA di satu VPS. Hanya gerbang yang bisa dihubungi dari
+# internet; backend, REXTRA-AI, dan database tidak membuka port.
+# Dipasang lewat pasang.sh, setelannya di .env (contoh: env.contoh).
+name: ${NAMA_PROYEK:-rextra}
+
+x-umum: &umum
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+x-backend: &backend
+  image: rextra-backend:${VERSI:-terbaru}
+  env_file: .env
+  environment: &env-backend
+    APP_MODE: production
+    APP_HOST: 0.0.0.0
+    APP_PORT: "8000"
+    APP_URL: https://${API_DOMAIN}/api/v1
+    AI_BACKEND_URL: http://ai:8000
+    DB_HOST: db
+    DB_PORT: "5432"
+    DB_USER: postgres
+    DB_NAME: rextra
+    DB_PASS: ${DB_PASS:?isi DB_PASS di .env}
+    JWT_SECRET: ${JWT_SECRET:?isi JWT_SECRET di .env}
+
+x-ai: &ai
+  image: rextra-ai:${VERSI:-terbaru}
+  # Hanya yang diperlukan: REXTRA-AI tidak menerima kunci Xendit atau Firebase.
+  environment:
+    ENV: production
+    APP_NAME: rextra-ai
+    APP_VERSION: ${VERSI:-terbaru}
+    DATABASE_URL: postgresql://postgres:${DB_PASS}@db:5432/rextra
+    SQLALCHEMY_POOL_SIZE: "5"
+    SQLALCHEMY_MAX_OVERFLOW: "10"
+    JWT_SECRET: ${JWT_SECRET}
+    SECRET_KEY: ${JWT_SECRET}
+    CV_INTERNAL_KEY: ${CV_INTERNAL_KEY:?isi CV_INTERNAL_KEY di .env}
+    AI_PROVIDER: ${AI_PROVIDER:-gemini}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    SENTRY_DSN: ${SENTRY_DSN_AI:-}
+
+services:
+  gerbang:
+    <<: *umum
+    image: caddy:2.11-alpine
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?isi API_DOMAIN di .env}
+    ports:
+      - "${PORT_HTTP:-80}:80"
+      - "${PORT_HTTPS:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - sertifikat:/data
+    depends_on: [backend]
+
+  backend:
+    <<: [*umum, *backend]
+    depends_on:
+      db: { condition: service_healthy }
+      ai: { condition: service_healthy }
+
+  ai:
+    <<: [*umum, *ai]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      start_period: 40s
+      start_interval: 2s
+      retries: 5
+    depends_on:
+      db: { condition: service_healthy }
+
+  db:
+    <<: *umum
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASS}
+      POSTGRES_DB: rextra
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U postgres
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+      retries: 5
+
+  # Dijalankan pasang.sh sebelum versi baru dinyalakan, tidak ikut "up".
+  migrasi:
+    <<: *backend
+    command: [--migrate, --seeder]
+    profiles: [alat]
+    depends_on:
+      db: { condition: service_healthy }
+
+  migrasi-ai:
+    <<: *ai
+    command: [python, -m, scripts.setup_database]
+    profiles: [alat]
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  data:
+  sertifikat:

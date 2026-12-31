@@ -1,0 +1,13 @@
+# Sertifikat HTTPS dibuat dan diperpanjang sendiri oleh Caddy.
+{$API_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	reverse_proxy backend:8000
+}

@@ -14,6 +14,7 @@ trap 'rm -f "$log"' EXIT
 
 if [ "$part" = 0 ]; then
   # -p 1: paket-paket ini berbagi satu database.
+  # shellcheck disable=SC2046 # satu paket per kata memang disengaja
   set -- -p 1 $(go list ./... | grep -v -e /internal/clubtest -e /node_modules/)
 else
   names=$(go test -list . ./internal/clubtest | grep '^Test' | awk -v n=$((total - 1)) -v i=$((part - 1)) 'NR % n == i' | paste -sd '|' -)
