@@ -230,7 +230,7 @@ func TestFirebaseSignInsGoToo(t *testing.T) {
 	}
 }
 
-func TestAccountsLeaveNothingAfterAMonth(t *testing.T) {
+func TestWhatOutlivesAnAccountIsRemovedInTime(t *testing.T) {
 	db, ctx := testDB(t), context.Background()
 	gone, active := newUser(t, db, entity.RoleUser), newUser(t, db, entity.RoleUser)
 	bill, kept := fill(t, db, gone), fill(t, db, active)
@@ -258,13 +258,18 @@ func TestAccountsLeaveNothingAfterAMonth(t *testing.T) {
 	must(t, Service{db: db}.Delete(ctx, gone.ID.String()))
 	must(t, Purge(ctx, db))
 	if rows(bill) != 2 || !recently("  "+strings.ToUpper(gone.Email)) || recently(active.Email) {
-		t.Fatal("the purchase and the mark must stay for a month")
+		t.Fatal("the purchase and the mark must stay for now")
 	}
-	exec(t, db, "UPDATE payment_transactions SET purge_after = purge_after - interval '1 month' WHERE transaction_id = ?", bill)
+	exec(t, db, "UPDATE payment_transactions SET purge_after = purge_after - interval '9 years 11 months' WHERE transaction_id = ?", bill)
 	exec(t, db, "UPDATE deleted_emails SET deleted_at = deleted_at - interval '1 month' WHERE hash = ?", emailHash(gone.Email))
 	if recently(gone.Email) {
 		t.Error("the mark must stop counting after a month, also before a purge")
 	}
+	must(t, Purge(ctx, db))
+	if rows(bill) != 2 {
+		t.Error("the purchase must stay for ten years")
+	}
+	exec(t, db, "UPDATE payment_transactions SET purge_after = purge_after - interval '1 month' WHERE transaction_id = ?", bill)
 	must(t, Purge(ctx, db))
 	if rows(bill) != 0 || rows(kept) != 2 {
 		t.Errorf("left: deleted account %d, active account %d; want 0 and 2", rows(bill), rows(kept))

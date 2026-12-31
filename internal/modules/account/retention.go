@@ -11,9 +11,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// What outlives an account does so for one month (user's decision,
-// 2026-12-31): the anonymous purchases, and a mark that the email had an
-// account, which shortens the free trial of the next one.
+// What outlives an account (user's decisions, 2026-12-31): the anonymous
+// purchases for ten years, as tax law asks of bookkeeping (UU KUP art. 28(11)),
+// and for one month a mark that the email had an account, which shortens the
+// free trial of the next one.
 
 // emailHash is keyed, so the table alone does not tell whose email it was.
 func emailHash(email string) string {
@@ -38,7 +39,7 @@ func RecentlyDeleted(ctx context.Context, db *gorm.DB, email string) (bool, erro
 	return found, err
 }
 
-// Purge removes what has been kept for a month. An account that still exists
+// Purge removes what has been kept long enough. An account that still exists
 // never loses a purchase.
 func Purge(ctx context.Context, db *gorm.DB) error {
 	const due = `p.purge_after <= now() AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id)`

@@ -54,11 +54,11 @@ var statements = []string{
 		SELECT id FROM kenalidiri_feedback WHERE respondent_user_id = CAST(@id AS uuid))`,
 
 	// Bookkeeping needs the purchase, not who made it, and Purge removes it
-	// after a month. The payment service keeps its own record under
+	// after ten years. The payment service keeps its own record under
 	// payment_external_id.
 	`UPDATE payment_transactions SET membership_id = NULL, user_name = '', user_email = '', payment_callback_data = NULL,
 		payment_url = NULL, pay_code = NULL, qr_string = NULL, cancel_note = NULL,
-		purge_after = now() + interval '1 month' WHERE user_id = CAST(@id AS uuid)`,
+		purge_after = now() + interval '10 years' WHERE user_id = CAST(@id AS uuid)`,
 	`UPDATE discount_redemptions SET user_name = NULL WHERE user_id = CAST(@id AS uuid)`,
 	// Used codes stay used.
 	`UPDATE vouchers SET redeemed_by = NULL WHERE redeemed_by = CAST(@id AS uuid)`,
