@@ -7,8 +7,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// The parameter below hides the package of the same name.
+var limitAuth = middleware.LimitAuth
+
 func ServeAuth(app *gin.Engine, authcontroller controller.AuthController, middleware middleware.Middleware) {
-	routes := app.Group("/api/v1/auth")
+	routes := app.Group("/api/v1/auth", limitAuth())
 	{
 		routes.POST("/login", authcontroller.Login)
 		routes.POST("/register", authcontroller.Register)

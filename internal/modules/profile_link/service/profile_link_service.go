@@ -56,7 +56,7 @@ type (
 func New(db *gorm.DB) ProfileLinkService { return &profileLinkService{db: db} }
 
 func invalid(format string, a ...any) error {
-	return myerror.InvalidRequest(fmt.Errorf(format, a...))
+	return myerror.Invalid(format, a...)
 }
 
 // normalize turns what the user typed into a link for the platform.

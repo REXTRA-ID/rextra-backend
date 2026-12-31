@@ -1,6 +1,7 @@
 package response
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	myerror "rextra-backend/internal/pkg/error"
@@ -17,6 +18,8 @@ type Response struct {
 	ErrorCode  any    `json:"error_code,omitempty"`
 	Data       any    `json:"data,omitempty"`
 	Meta       any    `json:"meta,omitempty"`
+
+	cause error
 }
 
 func NewSuccess(msg string, data any, meta ...any) Response {
@@ -41,6 +44,7 @@ func NewFailed(msg string, err error, data ...any) Response {
 		Success:    false,
 		Message:    msg,
 		Error:      err.Error(),
+		cause:      err,
 	}
 
 	if myErr, ok := err.(myerror.Error); ok {
@@ -52,6 +56,11 @@ func NewFailed(msg string, err error, data ...any) Response {
 		} else {
 			mylog.Errorf(myErr.Details())
 		}
+	} else if os.Getenv("APP_MODE") != "development" {
+		// Nobody wrote this text for users; it can hold a query or a stack detail.
+		mylog.Errorf("%s: %v", msg, err)
+		res.Error = "Terjadi kesalahan di server. Coba lagi sebentar."
+		res.ErrorCode = myerror.SystemError
 	}
 
 	if len(data) > 0 {
@@ -69,10 +78,24 @@ func (r Response) ChangeStatusCode(statusCode int) Response {
 
 func (r Response) Send(ctx *gin.Context) {
 	sendStatus := r.StatusCode
+	r.record(ctx)
 	ctx.JSON(sendStatus, r)
 }
 
 func (r Response) SendWithAbort(ctx *gin.Context) {
 	sendStatus := r.StatusCode
+	r.record(ctx)
 	ctx.AbortWithStatusJSON(sendStatus, r)
+}
+
+// record keeps the cause of a server error for the monitor.
+func (r Response) record(ctx *gin.Context) {
+	if r.StatusCode < http.StatusInternalServerError || r.cause == nil {
+		return
+	}
+	cause := r.cause
+	if e, ok := cause.(myerror.Error); ok {
+		cause = errors.New(e.Details())
+	}
+	_ = ctx.Error(cause)
 }

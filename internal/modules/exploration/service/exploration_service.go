@@ -74,7 +74,7 @@ func New(db *gorm.DB) ExplorationService { return &explorationService{db: db, no
 func (s *explorationService) Types() []dto_response.ExplorationType { return activityTypes }
 
 func invalid(format string, a ...any) error {
-	return myerror.InvalidRequest(fmt.Errorf(format, a...))
+	return myerror.Invalid(format, a...)
 }
 
 func text(field, v string, max int, required bool) (string, error) {

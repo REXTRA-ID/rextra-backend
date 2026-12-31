@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"rextra-backend/internal/middleware"
 	mylog "rextra-backend/internal/pkg/logger"
+	"rextra-backend/internal/pkg/monitor"
 	"rextra-backend/internal/pkg/response"
 
 	"net/http"
@@ -22,6 +23,7 @@ func NewRouter(server *gin.Engine) *gin.Engine {
 	})
 
 	server.MaxMultipartMemory = 30 * 1024 * 1024
+	server.Use(monitor.Requests())
 	server.Use(customRecovery())
 	server.Use(middleware.CORSMiddleware())
 

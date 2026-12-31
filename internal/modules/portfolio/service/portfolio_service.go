@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -54,7 +53,7 @@ type (
 func NewPortfolio(db *gorm.DB) PortfolioService { return &portfolioService{db: db} }
 
 func invalid(format string, a ...any) error {
-	return myerror.InvalidRequest(fmt.Errorf(format, a...))
+	return myerror.Invalid(format, a...)
 }
 
 func validateSemester(req dto_request.PortfolioSemesterRequest) error {

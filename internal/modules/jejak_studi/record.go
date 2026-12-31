@@ -1,7 +1,6 @@
 package jejak_studi
 
 import (
-	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -62,7 +61,7 @@ var (
 )
 
 func invalid(format string, a ...any) error {
-	return myerror.InvalidRequest(fmt.Errorf(format, a...))
+	return myerror.Invalid(format, a...)
 }
 
 // checker collects the first problem, so the field list below reads straight.

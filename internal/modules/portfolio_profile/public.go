@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -126,7 +125,7 @@ func (s *Service) SavePublic(ctx context.Context, userID uuid.UUID, in Settings)
 	}
 	in.Headline = strings.Join(strings.Fields(in.Headline), " ")
 	if utf8.RuneCountInString(in.Headline) > maxHeadline {
-		return PublicSettings{}, myerror.InvalidRequest(fmt.Errorf("kalimat pembuka maksimal %d karakter", maxHeadline))
+		return PublicSettings{}, myerror.Invalid("kalimat pembuka maksimal %d karakter", maxHeadline)
 	}
 	ids := []string{}
 	if len(in.ActivityIDs) > 0 {
@@ -135,7 +134,7 @@ func (s *Service) SavePublic(ctx context.Context, userID uuid.UUID, in Settings)
 		for _, raw := range in.ActivityIDs {
 			id, err := uuid.Parse(raw)
 			if err != nil {
-				return PublicSettings{}, myerror.InvalidRequest(errors.New("kegiatan tidak dikenal"))
+				return PublicSettings{}, myerror.Invalid("kegiatan tidak dikenal")
 			}
 			wanted = append(wanted, id)
 		}

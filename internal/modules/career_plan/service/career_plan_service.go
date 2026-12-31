@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -59,7 +58,7 @@ func NewCareerPlan(db *gorm.DB) CareerPlanService {
 }
 
 func invalid(format string, a ...any) error {
-	return myerror.InvalidRequest(fmt.Errorf(format, a...))
+	return myerror.Invalid(format, a...)
 }
 
 // cleanList trims entries, drops blanks and duplicates, and enforces limits.

@@ -165,8 +165,8 @@ func (s *personaService) updateMission(ctx context.Context, tx *gorm.DB, req dto
 				return dto_response.MissionPersonaCompleteResponse{}, myerror.DatabaseError(err)
 			}
 			if n < minPortfolioActivities {
-				return dto_response.MissionPersonaCompleteResponse{}, myerror.InvalidRequest(
-					fmt.Errorf("Catat minimal %d kegiatan di Portofolio untuk menyelesaikan misi ini (baru %d)", minPortfolioActivities, n))
+				return dto_response.MissionPersonaCompleteResponse{}, myerror.Invalid(
+					"Catat minimal %d kegiatan di Portofolio untuk menyelesaikan misi ini (baru %d)", minPortfolioActivities, n)
 			}
 		}
 		existingPersona.PorfolioRecorded = true

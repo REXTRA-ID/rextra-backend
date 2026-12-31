@@ -51,6 +51,7 @@ import (
 	"rextra-backend/internal/pkg/cache"
 	mailer "rextra-backend/internal/pkg/email"
 	"rextra-backend/internal/pkg/export"
+	"rextra-backend/internal/pkg/monitor"
 	"rextra-backend/internal/pkg/xendit"
 
 	"log"
@@ -67,8 +68,9 @@ type RestConfig struct {
 
 func NewRest() RestConfig {
 	db := db.New()
-	app := gin.Default()
-	server := NewRouter(app)
+	monitor.Start()
+	server := NewRouter(newEngine())
+	server.GET("/api/siap", ready(db))
 	middleware := middleware.New(db)
 	gateway := xendit.NewFromEnv()
 
@@ -104,7 +106,7 @@ func NewRest() RestConfig {
 	go func() {
 		for {
 			_ = expiry.SweepDue(context.Background(), db, time.Now().UTC())
-			if err := account.Purge(context.Background(), db); err != nil { log.Printf("[ACCOUNT] purge: %v", err) }
+			if err := account.Purge(context.Background(), db); err != nil { log.Printf("[ACCOUNT] purge: %v", err); monitor.Report("purge", err) }
 			time.Sleep(time.Hour)
 		}
 	}()
@@ -197,4 +199,5 @@ func (ap *RestConfig) Start() {
 		log.Panicf("failed to start server: %s", err)
 	}
 	<-finished
+	monitor.Flush()
 }

@@ -19,6 +19,13 @@ func InvalidRequest(err error) Error {
 	return newError(Error_InvalidRequest, Message[Error_InvalidRequest], err.Error())
 }
 
+// Invalid is a wrong input explained in words written for the user. Unlike the
+// cause given to InvalidRequest, the text is also shown in production.
+func Invalid(format string, a ...any) Error {
+	msg := fmt.Sprintf(format, a...)
+	return newError(Error_InvalidRequest, msg, msg)
+}
+
 func InvalidCreds() Error {
 	return newError(Error_InvalidCreds, Message[Error_InvalidCreds], "")
 }
