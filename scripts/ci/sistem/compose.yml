@@ -10,17 +10,6 @@ x-db: &db
   DB_PASS: uji
   DB_NAME: rextra
   DB_PORT: "5432"
-x-ai: &ai
-  image: rextra-uji-ai
-  environment:
-    ENV: production
-    APP_NAME: rextra-ai
-    APP_VERSION: "1"
-    DATABASE_URL: postgresql://postgres:uji@db:5432/rextra
-    JWT_SECRET: ujiujiujiujiujiujiujiujiujiujiujiuji
-    CV_INTERNAL_KEY: hanya-untuk-uji
-    SECRET_KEY: uji
-    OPENROUTER_API_KEY: ""
 services:
   db:
     image: postgres:16
@@ -30,29 +19,15 @@ services:
   surat:
     image: axllent/mailpit:v1.35.1
     ports: ["127.0.0.1:18025:8025"]
-  migrasi:
-    image: rextra-uji-backend
-    build: { context: ../../.., dockerfile: docker/prod/Dockerfile }
-    command: [--migrate, --seeder]
-    environment: *db
-    depends_on: { db: { condition: service_healthy } }
-  migrasi-ai:
-    <<: *ai
-    build: { context: "${AI_DIR:?isi dengan folder repo REXTRA-AI}", dockerfile: docker/prod/Dockerfile }
-    command: [python, -m, scripts.setup_database]
-    depends_on: { migrasi: { condition: service_completed_successfully } }
-  ai:
-    <<: *ai
-    healthcheck:
-      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
-      interval: 2s
-      retries: 30
-    depends_on: { migrasi-ai: { condition: service_completed_successfully } }
+  # Tanpa layanan migrasi terpisah dan tanpa healthcheck di sini: keduanya
+  # memakai yang ada di image, sama seperti saat dipasang lewat Coolify.
   backend:
     image: rextra-uji-backend
+    build: { context: ../../.., dockerfile: docker/prod/Dockerfile }
     ports: ["127.0.0.1:18000:8000"]
     environment:
       <<: *db
+      MIGRATE_ON_START: "true"
       GIN_MODE: debug # mencetak daftar rute, dibaca uji.py
       APP_URL: http://127.0.0.1:18000/api/v1
       FE_URL: http://127.0.0.1:1
@@ -61,4 +36,19 @@ services:
       SMTP_PORT: "1025"
       SMTP_SENDER_NAME: REXTRA
       SMTP_AUTH_EMAIL: uji@example.com
-    depends_on: { migrasi-ai: { condition: service_completed_successfully }, ai: { condition: service_healthy }, surat: { condition: service_started } }
+    depends_on: { db: { condition: service_healthy }, surat: { condition: service_started } }
+  ai:
+    image: rextra-uji-ai
+    build: { context: "${AI_DIR:?isi dengan folder repo REXTRA-AI}", dockerfile: docker/prod/Dockerfile }
+    environment:
+      ENV: production
+      APP_NAME: rextra-ai
+      APP_VERSION: "1"
+      SETUP_ON_START: "true"
+      DATABASE_URL: postgresql://postgres:uji@db:5432/rextra
+      JWT_SECRET: ujiujiujiujiujiujiujiujiujiujiujiuji
+      CV_INTERNAL_KEY: hanya-untuk-uji
+      SECRET_KEY: uji
+      OPENROUTER_API_KEY: ""
+    # Tabelnya dibuat backend.
+    depends_on: { backend: { condition: service_healthy } }

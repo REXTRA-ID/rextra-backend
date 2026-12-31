@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -26,6 +27,25 @@ func newEngine() *gin.Engine {
 func accessLine(p gin.LogFormatterParams) string {
 	path, _, _ := strings.Cut(p.Path, "?")
 	return fmt.Sprintf("[GIN] %s | %d | %v | %s | %s %s\n", p.TimeStamp.Format("2006/01/02 15:04:05"), p.StatusCode, p.Latency, p.ClientIP, p.Method, path)
+}
+
+// Healthy asks the server in this container whether it is ready. The image has
+// no shell or curl, so its HEALTHCHECK runs this program with --health.
+func Healthy() error {
+	_, port, err := net.SplitHostPort(address())
+	if err != nil {
+		return err
+	}
+	client := http.Client{Timeout: 4 * time.Second}
+	res, err := client.Get("http://127.0.0.1:" + port + "/api/siap")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("/api/siap: %s", res.Status)
+	}
+	return nil
 }
 
 // ready answers 200 only while the database answers too; /api/ping does not

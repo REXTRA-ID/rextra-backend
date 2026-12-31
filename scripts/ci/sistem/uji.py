@@ -68,15 +68,41 @@ def logs(service):
     return subprocess.run(COMPOSE + ["logs", "--no-log-prefix", service], capture_output=True, text=True).stdout
 
 
-def wait_ready():
-    for _ in range(90):
-        try:
-            if call("GET", BASE + "/api/ping")[0] == 200:
-                return
-        except OSError:
-            pass
-        time.sleep(1)
-    raise SystemExit("backend tidak menyala")
+def sql(query):
+    r = subprocess.run(COMPOSE + ["exec", "-T", "db", "psql", "-U", "postgres", "-d", "rextra", "-Atqc", query],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or r.stderr.strip()
+
+
+def up(*args):
+    """Menunggu pemeriksaan kesehatan bawaan image menyatakan semuanya sehat."""
+    start = time.monotonic()
+    subprocess.run(COMPOSE + ["up", "-d", "--wait", "--wait-timeout", "180", *args], check=True)
+    return time.monotonic() - start
+
+
+def restart_keeps_data():
+    """Deploy berikutnya: mulai lagi di atas database yang sudah terisi."""
+    sql("UPDATE membership_plans SET base_price1_m = 12345 WHERE base_price1_m > 0")
+    before = sql("SELECT count(*) FROM professions")
+    seconds = up("--force-recreate", "--no-deps", "backend", "ai")
+    check(f"mulai ulang di atas database terisi ({seconds:.0f} detik)", call("GET", BASE + "/api/siap")[0] == 200)
+    changed = sql("SELECT count(*) > 0 AND bool_and(base_price1_m = 12345) FROM membership_plans WHERE base_price1_m > 0")
+    check("harga yang diubah admin tidak tertimpa", changed == "t", changed)
+    after = sql("SELECT count(*) FROM professions")
+    check("jumlah profesi tetap", before == after and int(after) > 0, (before, after))
+
+
+def failed_migration_never_serves():
+    """Coolify hanya memindahkan pengunjung ke versi baru yang sehat."""
+    sql("CREATE ROLE tanpa_izin LOGIN PASSWORD 'uji'")
+    r = subprocess.run(COMPOSE + ["run", "--rm", "--no-deps", "-e", "DB_USER=tanpa_izin", "backend"],
+                       capture_output=True, text=True, timeout=60)
+    out = r.stdout + r.stderr
+    check("migrasi yang gagal menghentikan versi baru", r.returncode != 0 and "permission denied" in out and
+          "GIN-debug" not in out, (r.returncode, out[-400:]))
+    r = subprocess.run(COMPOSE + ["exec", "-T", "-e", "APP_PORT=1", "backend", "/app/rextra", "--health"], capture_output=True)
+    check("pemeriksaan kesehatan gagal bila server tidak menjawab", r.returncode != 0, r.returncode)
 
 
 def sign_up():
@@ -163,8 +189,7 @@ def delete_account(token):
     check("token lama tidak berlaku", call("GET", API + "/auth/me", token=token)[0] == 401)
     s, r = call("POST", API + "/auth/login", {"email": EMAIL, "password": PASSWORD})
     check("tidak bisa masuk lagi", s >= 400, (s, r))
-    left = subprocess.run(COMPOSE + ["exec", "-T", "db", "psql", "-U", "postgres", "-d", "rextra", "-Atc",
-                                     "SELECT count(*) FROM users"], capture_output=True, text=True).stdout.strip()
+    left = sql("SELECT count(*) FROM users")
     check("tidak ada akun tersisa, termasuk akun contoh", left == "0", left)
 
 
@@ -187,11 +212,25 @@ def routes_need_login(user_token):
     check("rute admin menolak pengguna biasa", not admin_open, "\n  ".join([""] + admin_open))
 
 
+def ai_waits_for_backend():
+    """AI yang menyala lebih dulu tidak boleh membuat tabel milik backend."""
+    sql("CREATE DATABASE setengah")
+    psql = COMPOSE + ["exec", "-T", "db", "psql", "-U", "postgres", "-d", "setengah", "-Atqc"]
+    # Backend baru membuat tabel, belum mengisi data awal.
+    subprocess.run(psql + ["CREATE TABLE profession_sub_categories (id int)"], check=True)
+    r = subprocess.run(COMPOSE + ["run", "--rm", "--no-deps", "-e", "DATABASE_URL=postgresql://postgres:uji@db:5432/setengah", "ai"],
+                       capture_output=True, text=True, timeout=60)
+    tables = subprocess.run(psql + ["SELECT string_agg(tablename, ' ') FROM pg_tables WHERE schemaname = 'public'"],
+                            capture_output=True, text=True).stdout.strip()
+    check("AI menunggu backend selesai menyiapkan database", r.returncode != 0 and "backend has not" in r.stderr + r.stdout
+          and tables == "profession_sub_categories", (r.returncode, tables, (r.stdout + r.stderr)[-200:]))
+
+
 def main():
     subprocess.run(COMPOSE + ["down", "-v"], check=True, capture_output=True)
     try:
-        subprocess.run(COMPOSE + ["up", "-d", "--build", "--quiet-pull"], check=True)
-        wait_ready()
+        subprocess.run(COMPOSE + ["build", "--quiet"], check=True)
+        print(f"menyala dari database kosong dalam {up('--quiet-pull'):.0f} detik")
         token = sign_up()
         routes_need_login(token)
         if token:
@@ -199,9 +238,12 @@ def main():
             catalogue(token)
             errors_stay_private(token)
             delete_account(token)
+        restart_keeps_data()
+        failed_migration_never_serves()
+        ai_waits_for_backend()
     finally:
         if failures or sys.exc_info()[0]:
-            for name in ("migrasi", "migrasi-ai", "backend", "ai"):
+            for name in ("backend", "ai"):
                 print(f"--- {name}\n" + "\n".join(l for l in logs(name).splitlines() if "GIN-debug" not in l)[-4000:])
         subprocess.run(COMPOSE + ["down", "-v"], capture_output=True)
     if failures:

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"rextra-backend/cmd"
 	"rextra-backend/db"
@@ -16,6 +17,14 @@ import (
 const ENV_FILE = ".env.dev"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--health" {
+		if err := config.Healthy(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	_ = godotenv.Load(ENV_FILE)
 
 	if err := myjwt.CheckConfig(); err != nil {
@@ -37,6 +46,21 @@ func main() {
 		_ = migrations.Migrate(database)
 		mylog.Infof("[AUTO] Running auto seeder...")
 		_ = seeders.Seeding(database)
+	}
+
+	// Deploys without a separate migration step (Coolify): a server that cannot
+	// prepare its database stops here and never becomes healthy.
+	if os.Getenv("MIGRATE_ON_START") == "true" {
+		database := db.New()
+		if err := migrations.Migrate(database); err != nil {
+			panic("migration failed: " + err.Error())
+		}
+		if err := seeders.SeedingIfEmpty(database); err != nil {
+			panic("seeding failed: " + err.Error())
+		}
+		if pool, err := database.DB(); err == nil {
+			pool.Close()
+		}
 	}
 
 	RestApi := config.NewRest()

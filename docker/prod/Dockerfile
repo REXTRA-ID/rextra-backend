@@ -13,4 +13,7 @@ COPY --from=build /out/rextra ./rextra
 COPY --from=build /src/internal/pkg/email/template ./internal/pkg/email/template
 COPY --from=build /src/db/seeder/data ./db/seeder/data
 ENV GIN_MODE=release
+# Coolify memindahkan pengunjung ke versi baru hanya setelah ini berhasil, dan
+# membaca angkanya dari baris ini. Selama start-period kegagalan tidak dihitung.
+HEALTHCHECK --interval=5s --timeout=5s --start-period=20s --retries=12 CMD ["/app/rextra", "--health"]
 ENTRYPOINT ["/app/rextra"]
