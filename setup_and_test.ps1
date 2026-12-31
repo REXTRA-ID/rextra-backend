@@ -1,8 +1,8 @@
 # REXTRA TRANSACTION TESTER (PRO) - MOBILE SIMULATION VERSION (STABLE V4)
 $baseUrl = "http://localhost:8000/api/v1"
-$dbHost = "103.171.84.248"
+$dbHost = if ($env:DB_HOST) { $env:DB_HOST } else { "localhost" }
 $dbUser = "postgres"
-$dbPass = "password"
+$dbPass = $env:DB_PASS
 $dbName = "rextra"
 $dbPort = "5433"
 
