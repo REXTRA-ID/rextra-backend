@@ -17,6 +17,11 @@ type (
 		BirthDate string `json:"birth_date"` // YYYY-MM-DD
 	}
 
+	// SetAIConsentRequest gives (true) or withdraws (false) consent to the use of AI.
+	SetAIConsentRequest struct {
+		Agree *bool `json:"agree" binding:"required"`
+	}
+
 	// UpdateStudyRequest replaces the whole study profile: semester belongs to
 	// mahasiswa; school_type (sma | smk), grade and major belong to siswa.
 	UpdateStudyRequest struct {

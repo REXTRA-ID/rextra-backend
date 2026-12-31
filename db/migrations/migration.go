@@ -163,6 +163,11 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	mylog.Infof("Adding AI reports...")
+	if err := AddAIReports(db); err != nil {
+		return err
+	}
+
 	mylog.Infof("Adding account deletions...")
 	if err := AddAccountDeletions(db); err != nil {
 		return err

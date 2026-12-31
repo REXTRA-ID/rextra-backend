@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestAIAccess(t *testing.T) {
+func TestAgeAccess(t *testing.T) {
 	at := func(s string) time.Time {
 		v, err := time.Parse(time.RFC3339, s)
 		if err != nil {
@@ -32,8 +32,29 @@ func TestAIAccess(t *testing.T) {
 			b, _ := time.Parse(time.DateOnly, c.born)
 			u.BirthDate = &b
 		}
-		if got := u.AIAccess(at(c.now)); got != c.want {
+		if got := u.AgeAccess(at(c.now)); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+// Age comes first: someone too young is never asked for consent.
+func TestAIAccessNeedsConsent(t *testing.T) {
+	now := time.Date(2026, 12, 30, 5, 0, 0, 0, time.UTC)
+	adult, minor := now.AddDate(-20, 0, 0), now.AddDate(-17, 0, 0)
+	for name, c := range map[string]struct {
+		born, consent *time.Time
+		want          AIAccess
+	}{
+		"adult, not asked":     {&adult, nil, AIConsentRequired},
+		"adult, agreed":        {&adult, &now, AIAllowed},
+		"minor, agreed":        {&minor, &now, AIAgeRestricted},
+		"unknown age, agreed":  {nil, &now, AIBirthDateRequired},
+		"unknown age, nothing": {nil, nil, AIBirthDateRequired},
+	} {
+		u := User{BirthDate: c.born, AIConsentAt: c.consent}
+		if got := u.AIAccess(now); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
 }

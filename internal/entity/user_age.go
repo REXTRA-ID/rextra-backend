@@ -13,6 +13,7 @@ const (
 	AIAllowed           AIAccess = "allowed"
 	AIBirthDateRequired AIAccess = "birth_date_required"
 	AIAgeRestricted     AIAccess = "age_restricted"
+	AIConsentRequired   AIAccess = "consent_required"
 )
 
 var wib = time.FixedZone("WIB", 7*3600)
@@ -23,9 +24,21 @@ func Today(now time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-// AIAccess compares the 18th birthday with today. Someone born on 29 February
-// turns 18 on 1 March in a year without that day.
+// AIAccess is the age rule, then the user's consent. It guards new work for the
+// AI only: consent can be withdrawn, and older results must still open.
 func (u *User) AIAccess(now time.Time) AIAccess {
+	if access := u.AgeAccess(now); access != AIAllowed {
+		return access
+	}
+	if u.AIConsentAt == nil {
+		return AIConsentRequired
+	}
+	return AIAllowed
+}
+
+// AgeAccess compares the 18th birthday with today. Someone born on 29 February
+// turns 18 on 1 March in a year without that day.
+func (u *User) AgeAccess(now time.Time) AIAccess {
 	if u.BirthDate == nil {
 		return AIBirthDateRequired
 	}

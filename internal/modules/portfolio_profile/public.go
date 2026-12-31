@@ -76,7 +76,7 @@ func (s *Service) Public(ctx context.Context, userID uuid.UUID) (PublicSettings,
 	if err != nil {
 		return PublicSettings{}, err
 	}
-	out := PublicSettings{Access: u.AIAccess(s.now()), Activities: []PublicActivity{}}
+	out := PublicSettings{Access: u.AgeAccess(s.now()), Activities: []PublicActivity{}}
 	var activities []entity.PortfolioActivity
 	if err := s.db.WithContext(ctx).Where("user_id = ?", userID).Order("start_date DESC, created_at DESC").Find(&activities).Error; err != nil {
 		return PublicSettings{}, dbError(err)
@@ -102,7 +102,7 @@ func (s *Service) Public(ctx context.Context, userID uuid.UUID) (PublicSettings,
 // adult refuses sharing below 18 (the user's decision, 2026-12-30). It is the
 // same age rule as the AI features.
 func (s *Service) adult(u *entity.User) error {
-	switch u.AIAccess(s.now()) {
+	switch u.AgeAccess(s.now()) {
 	case entity.AIAllowed:
 		return nil
 	case entity.AIBirthDateRequired:

@@ -236,6 +236,21 @@ All authentication routes are prefixed with `/api/v1/auth`.
   }
   ```
 
+### Consent to the use of AI
+
+- **Endpoint**: `PUT /api/v1/auth/me/ai-consent`
+- **Authentication**: Required
+- **Body**: `{"agree": true}` to give consent, `{"agree": false}` to withdraw it
+- **Description**: Answers with the profile. `personal_info.ai_access` is `allowed`, `birth_date_required`, `age_restricted` or `consent_required`. Agreeing needs a user of 18 or older; withdrawing always works. Without consent every request that would call the AI is refused with 403 and costs no token; older results stay open.
+
+### Report an AI result
+
+- **Endpoint**: `POST /api/v1/ai-reports`
+- **Authentication**: Required
+- **Body**: `feature` (`riasec`, `ikigai`, `cv_draft`, `cv_review`, `activity_review`, `job_check`, `cv_tailor`), `reason` (`harmful`, `false`, `irrelevant`, `other`), `content` (the AI text on screen, cut at 4000 characters), optional `reference` (at most 100) and `note` (at most 500, required for `other`)
+- **Limits**: 20 reports per user in 24 hours
+- **Admin**: `GET /api/v1/admin/ai-reports?status=open&page=1&limit=20` and `PATCH /api/v1/admin/ai-reports/:id` with `{"status": "resolved"}`. The list does not say who reported. Reports are deleted with the account.
+
 ### Logout
 
 - **Endpoint**: `DELETE /api/v1/auth/logout`

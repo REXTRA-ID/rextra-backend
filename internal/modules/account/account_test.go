@@ -110,6 +110,7 @@ func fill(t *testing.T, db *gorm.DB, u entity.User) (transactionID string) {
 	exec(t, db, "INSERT INTO careerprofile_feedback_obstacles (feedback_id, obstacle_id) VALUES (?, ?)", feedback, obstacle)
 	exec(t, db, "INSERT INTO careerprofile_feedback_expert (feedback_id, accuracy_score, logic_score, usefulness_score, expert_name) VALUES (?, 5, 5, 5, 'x')", feedback)
 	exec(t, db, "INSERT INTO careerprofile_feedback_expert_obstacles (feedback_id, obstacle_id) VALUES (?, ?)", feedback, expertObstacle)
+	exec(t, db, "INSERT INTO ai_reports (id, user_id, feature, reason, content, status, created_at) VALUES (?, ?, 'ikigai', 'harmful', ?, 'open', now())", uuid.New(), id, u.Email)
 	return trx
 }
 

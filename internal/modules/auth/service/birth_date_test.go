@@ -24,7 +24,7 @@ func TestSetBirthDateOnce(t *testing.T) {
 		}
 	}
 	for range 2 { // the second is a retry
-		if d, access, err := set("2000-01-31"); err != nil || d != "2000-01-31" || access != "allowed" {
+		if d, access, err := set("2000-01-31"); err != nil || d != "2000-01-31" || access != "consent_required" {
 			t.Fatalf("%q %q %v", d, access, err)
 		}
 	}

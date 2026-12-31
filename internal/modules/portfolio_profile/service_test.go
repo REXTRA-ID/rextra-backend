@@ -209,6 +209,19 @@ func TestPublicPageCanBeRevoked(t *testing.T) {
 	}
 }
 
+// The public page never uses the AI, so it follows age only. The fixture's user
+// has not agreed to the use of AI.
+func TestSharingNeedsNoAIConsent(t *testing.T) {
+	f := setup(t)
+	if f.user.AIConsentAt != nil {
+		t.Fatal("the fixture must have no consent")
+	}
+	shared, err := f.svc.SavePublic(context.Background(), f.user.ID, Settings{Enabled: true})
+	if err != nil || shared.Access != entity.AIAllowed || f.open(shared.URL).Code != 200 {
+		t.Fatalf("%v %v", shared.Access, err)
+	}
+}
+
 func TestOnlyAdultsMayShare(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()

@@ -46,6 +46,7 @@ type (
 		GetMe(ctx context.Context, userId string) (dto_response.GetMe, error)
 		UpdateStudy(ctx context.Context, userId string, req dto_request.UpdateStudyRequest) (dto_response.GetMe, error)
 		SetBirthDate(ctx context.Context, userId string, req dto_request.SetBirthDateRequest) (dto_response.GetMe, error)
+		SetAIConsent(ctx context.Context, userId string, req dto_request.SetAIConsentRequest) (dto_response.GetMe, error)
 		SendVerificationEmail(ctx context.Context, email string) error
 		// CheckResetLink reports whether a reset link still works, without using it.
 		CheckResetLink(ctx context.Context, token string) error

@@ -31,8 +31,8 @@ func (c *countingAI) Tailor(context.Context, AITailorRequest) (AITailorResponse,
 }
 
 // No feature that calls the AI may run, use a quota or cost a token for a user
-// who is under 18 or whose age is unknown.
-func TestAIFeaturesAreForAdults(t *testing.T) {
+// who is under 18, whose age is unknown or who has not agreed to the use of AI.
+func TestAIFeaturesNeedAgeAndConsent(t *testing.T) {
 	_, _, f, docID, checkID := tailorSetup(t, 20)
 	db, ai, ctx := f.db, &countingAI{}, context.Background()
 	s := NewService(db, ai)
@@ -43,8 +43,12 @@ func TestAIFeaturesAreForAdults(t *testing.T) {
 	before := balance(t, db, f.user)
 
 	minor := time.Now().AddDate(-17, 0, 0)
-	for code, born := range map[string]*time.Time{"birth_date_required": nil, "age_restricted": &minor} {
-		must(t, db.Model(&entity.User{}).Where("id = ?", f.user).Update("birth_date", born).Error)
+	for code, values := range map[string]map[string]any{
+		"birth_date_required": {"birth_date": nil, "ai_consent_at": adult},
+		"age_restricted":      {"birth_date": minor, "ai_consent_at": adult},
+		"consent_required":    {"birth_date": adult, "ai_consent_at": nil},
+	} {
+		must(t, db.Model(&entity.User{}).Where("id = ?", f.user).Updates(values).Error)
 		for name, run := range map[string]func() error{
 			"draft":    func() error { _, _, err := s.Create(ctx, f.user, createReq()); return err },
 			"review":   func() error { _, err := s.Review(ctx, f.user, docID); return err },
@@ -63,7 +67,13 @@ func TestAIFeaturesAreForAdults(t *testing.T) {
 				t.Errorf("%s, %s: %+v", code, name, failure)
 			}
 		}
-		// What needs no AI stays open.
+		// What needs no AI stays open, and so do results made before consent was withdrawn.
+		if _, err := s.Get(ctx, f.user, docID); err != nil {
+			t.Errorf("%s: draft: %v", code, err)
+		}
+		if _, err := s.JobFit(ctx, f.user, docID, checkID, 0); err != nil {
+			t.Errorf("%s: job fit: %v", code, err)
+		}
 		if _, err := s.Quality(ctx, f.user, docID); err != nil {
 			t.Errorf("%s: quality: %v", code, err)
 		}

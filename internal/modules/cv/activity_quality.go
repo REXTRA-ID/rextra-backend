@@ -130,7 +130,7 @@ func (s *Service) ReviewActivity(ctx context.Context, userID, id uuid.UUID) (Rep
 	if err != nil {
 		return Report{}, err
 	}
-	if err := s.adultOnly(ctx, userID); err != nil {
+	if err := s.aiAllowed(ctx, userID); err != nil {
 		return Report{}, err
 	}
 	if s.scorer == nil {

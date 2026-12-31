@@ -160,7 +160,7 @@ func (s *Service) CheckJob(ctx context.Context, userID, docID uuid.UUID, req Job
 	} else if check != nil {
 		return s.JobFit(ctx, userID, docID, check.ID, 0)
 	}
-	if err := s.adultOnly(ctx, userID); err != nil {
+	if err := s.aiAllowed(ctx, userID); err != nil {
 		return JobFit{}, err
 	}
 	if s.jobs == nil {

@@ -10,6 +10,7 @@ import (
 	"rextra-backend/db"
 
 	"rextra-backend/internal/middleware"
+	"rextra-backend/internal/modules/ai_report"
 	"rextra-backend/internal/modules/account"
 	"rextra-backend/internal/modules/access"
 	"rextra-backend/internal/modules/access_check"
@@ -99,6 +100,7 @@ func NewRest() RestConfig {
 	membership.InitModule(server, db, middleware)
 	paymentService := payment.InitModule(server, db, middleware, gateway)
 	account.InitModule(server, db, middleware, paymentService)
+	ai_report.InitModule(server, db, middleware)
 	subscription.InitModule(server, db, middleware)
 	
 	// Membership tokens end with their period; reads also expire them, this

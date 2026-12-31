@@ -83,7 +83,7 @@ func (s *Service) load(ctx context.Context, code string) (page, error) {
 	} else if err != nil {
 		return page{}, err
 	}
-	if u.AIAccess(s.now()) != entity.AIAllowed {
+	if u.AgeAccess(s.now()) != entity.AIAllowed {
 		return page{}, errNoPage
 	}
 	out := page{Found: true, Name: u.Fullname, Headline: p.Headline}

@@ -40,6 +40,9 @@ type User struct {
 	Major           string    `json:"major" gorm:"size:100;default:'';not null"`
 	// BirthDate is set once by the user; nil until then. See user_age.go.
 	BirthDate *time.Time `json:"-" gorm:"type:date"`
+	// AIConsentAt is when the user agreed to the use of AI; nil when never
+	// asked or withdrawn.
+	AIConsentAt *time.Time `json:"-"`
 
 	Membership *Memberships `json:"membership,omitempty" gorm:"foreignKey:UserID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
 }

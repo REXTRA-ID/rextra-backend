@@ -22,7 +22,7 @@ type (
 		StudyComplete bool `json:"study_complete"`
 
 		BirthDate string `json:"birth_date"` // YYYY-MM-DD, "" when unknown
-		// allowed | birth_date_required | age_restricted
+		// allowed | birth_date_required | age_restricted | consent_required
 		AIAccess string `json:"ai_access"`
 	}
 )
