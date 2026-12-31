@@ -19,7 +19,16 @@ import (
 // deleting an account.
 const Confirmation = "HAPUS"
 
-const firebaseTimeout = 10 * time.Second
+const (
+	firebaseTimeout = 10 * time.Second
+	syncTimeout     = 8 * time.Second
+)
+
+// settler asks the payment service whether a bill was paid, and activates
+// what was bought.
+type settler interface {
+	SyncWithGateway(ctx context.Context, transactionID string) error
+}
 
 // identities is the part of the Firebase auth client that holds sign-ins.
 type identities interface {
@@ -30,6 +39,7 @@ type identities interface {
 type Service struct {
 	db       *gorm.DB
 	firebase identities // nil when Firebase is off
+	payments settler    // nil in tests
 }
 
 // statements remove or anonymise every row about user @id. Tables whose
@@ -43,10 +53,12 @@ var statements = []string{
 	`DELETE FROM careerprofile_feedback_expert_obstacles WHERE feedback_id IN (
 		SELECT id FROM kenalidiri_feedback WHERE respondent_user_id = CAST(@id AS uuid))`,
 
-	// Bookkeeping needs the purchase, not who made it. The payment service
-	// keeps its own record under payment_external_id.
+	// Bookkeeping needs the purchase, not who made it, and Purge removes it
+	// after a month. The payment service keeps its own record under
+	// payment_external_id.
 	`UPDATE payment_transactions SET membership_id = NULL, user_name = '', user_email = '', payment_callback_data = NULL,
-		payment_url = NULL, pay_code = NULL, qr_string = NULL WHERE user_id = CAST(@id AS uuid)`,
+		payment_url = NULL, pay_code = NULL, qr_string = NULL, cancel_note = NULL,
+		purge_after = now() + interval '1 month' WHERE user_id = CAST(@id AS uuid)`,
 	`UPDATE discount_redemptions SET user_name = NULL WHERE user_id = CAST(@id AS uuid)`,
 	// Used codes stay used.
 	`UPDATE vouchers SET redeemed_by = NULL WHERE redeemed_by = CAST(@id AS uuid)`,
@@ -84,6 +96,9 @@ var statements = []string{
 // Delete removes the account for good. It either finishes completely or
 // changes nothing.
 func (s Service) Delete(ctx context.Context, userID string) error {
+	if err := s.settle(ctx, userID); err != nil {
+		return err
+	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// The lock keeps a payment from settling on the account meanwhile.
 		var user entity.User
@@ -121,6 +136,10 @@ func (s Service) Delete(ctx context.Context, userID string) error {
 			}
 		}
 
+		if err := MarkDeleted(tx, user.Email); err != nil {
+			return myerror.DatabaseError(err)
+		}
+
 		// Last, so that a failure here still rolls the rest back. If only the
 		// commit fails, the next Google login simply makes a new sign-in.
 		if err := s.forget(ctx, user); err != nil {
@@ -129,6 +148,42 @@ func (s Service) Delete(ctx context.Context, userID string) error {
 		}
 		return nil
 	})
+}
+
+// settle activates a payment that Xendit has but this server has not heard of
+// yet, and then stops once: the user agreed to lose their data before knowing
+// about that purchase. Trying again deletes the account. An unreachable
+// Xendit does not hold up the deletion.
+func (s Service) settle(ctx context.Context, userID string) error {
+	if s.payments == nil {
+		return nil
+	}
+	var bills []string
+	if err := s.db.WithContext(ctx).Model(&entity.PaymentTransactions{}).
+		Where("user_id = ? AND payment_status IN ? AND payment_external_id <> '' AND created_at > ?", userID,
+			[]entity.PaymentStatus{entity.PaymentStatusPending, entity.PaymentStatusCanceled, entity.PaymentStatusExpired}, time.Now().AddDate(0, 0, -7)).
+		Order("created_at DESC").Limit(5).Pluck("transaction_id", &bills).Error; err != nil {
+		return myerror.DatabaseError(err)
+	}
+	if len(bills) == 0 {
+		return nil
+	}
+	limited, cancel := context.WithTimeout(ctx, syncTimeout)
+	defer cancel()
+	for _, id := range bills {
+		if err := s.payments.SyncWithGateway(limited, id); err != nil {
+			log.Printf("[ACCOUNT] check of bill %s: %v", id, err)
+		}
+	}
+	var paid int64
+	if err := s.db.WithContext(ctx).Model(&entity.PaymentTransactions{}).
+		Where("transaction_id IN ? AND payment_status = ?", bills, entity.PaymentStatusPaid).Count(&paid).Error; err != nil {
+		return myerror.DatabaseError(err)
+	}
+	if paid > 0 {
+		return myerror.New("Pembayaranmu baru saja masuk dan sudah aktif di akun ini. Lihat dulu di Riwayat Transaksi. Kalau tetap ingin menghapus akun, coba lagi.", myerror.Error_RecordAlreadyExist)
+	}
+	return nil
 }
 
 // forget removes the user's Firebase sign-ins: the Google one, found by email,

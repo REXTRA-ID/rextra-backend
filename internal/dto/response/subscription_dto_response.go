@@ -15,6 +15,9 @@ type GetUserMembershipResponse struct {
 	IsActive  bool `json:"is_active"`
 	AutoRenew bool `json:"auto_renew"`
 	HasClaimedStarter bool `json:"has_claimed_starter"`
+	// How long the free trial lasts if this user claims it now; only in
+	// GET /my/membership.
+	StarterTrialDays int `json:"starter_trial_days,omitempty"`
 	CurrentTokenBalance int `json:"current_token_balance"`
 	CurrentPoinBalance  int `json:"current_poin_balance"`
 	PaidCycleCount   int `json:"paid_cycle_count"`

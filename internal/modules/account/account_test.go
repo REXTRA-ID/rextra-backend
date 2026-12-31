@@ -158,7 +158,7 @@ func TestEveryUserColumnIsHandled(t *testing.T) {
 	}
 	// Columns about admins, or that only look like a user.
 	ignored := []string{
-		"custom_pricing_config.guardrail_ack_by", "custom_pricing_config.updated_by", "token_ledger.operator_id",
+		"deleted_emails.hash", "custom_pricing_config.guardrail_ack_by", "custom_pricing_config.updated_by", "token_ledger.operator_id",
 		"discounts.created_by", "discounts.updated_by", "discounts.max_redemptions_per_user", "membership_plans.active_users", "vouchers.created_by",
 		"fit_check_results.user_riasec_code_id", "realtime_outbox.user_id",
 		"users.email", "users.phone_number", "users.fullname",
@@ -217,17 +217,105 @@ func TestFirebaseSignInsGoToo(t *testing.T) {
 	db := testDB(t)
 	u := newUser(t, db, entity.RoleUser)
 	broken := &fakeFirebase{err: errors.New("offline")}
-	if err := (Service{db, broken}).Delete(context.Background(), u.ID.String()); err == nil {
+	if err := (Service{db: db, firebase: broken}).Delete(context.Background(), u.ID.String()); err == nil {
 		t.Fatal("a Firebase failure must be reported")
 	}
 	if len(mentions(t, db, u.Email)) == 0 {
 		t.Fatal("the account must survive a failed delete")
 	}
 	f := &fakeFirebase{}
-	must(t, Service{db, f}.Delete(context.Background(), u.ID.String()))
+	must(t, Service{db: db, firebase: f}.Delete(context.Background(), u.ID.String()))
 	if !slices.Equal(f.deleted, []string{u.ID.String(), "google-uid"}) {
 		t.Fatalf("deleted %v", f.deleted)
 	}
+}
+
+func TestAccountsLeaveNothingAfterAMonth(t *testing.T) {
+	db, ctx := testDB(t), context.Background()
+	gone, active := newUser(t, db, entity.RoleUser), newUser(t, db, entity.RoleUser)
+	bill, kept := fill(t, db, gone), fill(t, db, active)
+	promo := entity.Discounts{ID: uuid.New(), Code: uuid.NewString()[:20], Name: "Uji", DiscountType: "PERCENT", Value: 10, AppliesTo: "GLOBAL", Status: "ACTIVE", CreatedBy: uuid.NewString()}
+	must(t, db.Create(&promo).Error)
+	for _, b := range []string{bill, kept} {
+		exec(t, db, `INSERT INTO discount_redemptions (discount_id, user_id, transaction_id, code_snapshot, applied_at)
+			SELECT ?, user_id, transaction_id, 'UJI', now() FROM payment_transactions WHERE transaction_id = ?`, promo.ID, b)
+	}
+	// An active account's old purchase, even with a date set by mistake.
+	exec(t, db, "UPDATE payment_transactions SET created_at = now() - interval '2 years', purge_after = now() - interval '1 year' WHERE transaction_id = ?", kept)
+	recently := func(email string) bool {
+		t.Helper()
+		ok, err := RecentlyDeleted(ctx, db, email)
+		must(t, err)
+		return ok
+	}
+	rows := func(id string) (n int64) {
+		t.Helper()
+		must(t, db.Raw(`SELECT (SELECT count(*) FROM payment_transactions WHERE transaction_id = @id)
+			+ (SELECT count(*) FROM discount_redemptions WHERE transaction_id = @id)`, map[string]any{"id": id}).Scan(&n).Error)
+		return n
+	}
+
+	must(t, Service{db: db}.Delete(ctx, gone.ID.String()))
+	must(t, Purge(ctx, db))
+	if rows(bill) != 2 || !recently("  "+strings.ToUpper(gone.Email)) || recently(active.Email) {
+		t.Fatal("the purchase and the mark must stay for a month")
+	}
+	exec(t, db, "UPDATE payment_transactions SET purge_after = purge_after - interval '1 month' WHERE transaction_id = ?", bill)
+	exec(t, db, "UPDATE deleted_emails SET deleted_at = deleted_at - interval '1 month' WHERE hash = ?", emailHash(gone.Email))
+	if recently(gone.Email) {
+		t.Error("the mark must stop counting after a month, also before a purge")
+	}
+	must(t, Purge(ctx, db))
+	if rows(bill) != 0 || rows(kept) != 2 {
+		t.Errorf("left: deleted account %d, active account %d; want 0 and 2", rows(bill), rows(kept))
+	}
+	var marks int64
+	must(t, db.Raw("SELECT count(*) FROM deleted_emails WHERE hash = ?", emailHash(gone.Email)).Scan(&marks).Error)
+	if marks != 0 {
+		t.Error("the mark must be removed")
+	}
+
+	// Deleting the same email twice starts the month again.
+	again := gone
+	again.ID = uuid.New()
+	exec(t, db, "INSERT INTO deleted_emails VALUES (?, now() - interval '40 days')", emailHash(gone.Email))
+	must(t, db.Create(&again).Error)
+	must(t, Service{db: db}.Delete(ctx, again.ID.String()))
+	if !recently(gone.Email) {
+		t.Error("the second deletion must count")
+	}
+	must(t, Service{db: db}.Delete(ctx, active.ID.String()))
+	exec(t, db, "DELETE FROM discount_redemptions WHERE discount_id = ?", promo.ID)
+	exec(t, db, "DELETE FROM discounts WHERE id = ?", promo.ID)
+}
+
+type fakeGateway func(id string) error
+
+func (f fakeGateway) SyncWithGateway(_ context.Context, id string) error { return f(id) }
+
+func TestAPaymentOnItsWayIsActivatedFirst(t *testing.T) {
+	db, ctx := testDB(t), context.Background()
+	u := newUser(t, db, entity.RoleUser)
+	bill := fill(t, db, u)
+	exec(t, db, "UPDATE payment_transactions SET payment_status = 'cancelled', payment_external_id = 'pr-uji', created_at = now() WHERE transaction_id = ?", bill)
+	asked := 0
+	s := Service{db: db, payments: fakeGateway(func(id string) error {
+		asked++
+		return db.Exec("UPDATE payment_transactions SET payment_status = 'paid' WHERE transaction_id = ?", id).Error
+	})}
+	if err := s.Delete(ctx, u.ID.String()); err == nil || !strings.Contains(err.Error(), "baru saja masuk") {
+		t.Fatalf("the first try must stop, got %v", err)
+	}
+	must(t, s.Delete(ctx, u.ID.String()))
+	if asked != 1 {
+		t.Errorf("asked %d times, want 1", asked)
+	}
+
+	// Xendit out of reach does not hold up a deletion.
+	u = newUser(t, db, entity.RoleUser)
+	exec(t, db, "UPDATE payment_transactions SET payment_status = 'expired', payment_external_id = 'pr-uji', created_at = now() WHERE transaction_id = ?", fill(t, db, u))
+	s.payments = fakeGateway(func(string) error { return errors.New("offline") })
+	must(t, s.Delete(ctx, u.ID.String()))
 }
 
 func TestHTTP(t *testing.T) {

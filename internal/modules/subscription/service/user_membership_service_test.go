@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"rextra-backend/db/migrations"
 	"rextra-backend/internal/entity"
+	"rextra-backend/internal/modules/account"
 	membershipRepo "rextra-backend/internal/modules/membership/repository"
 	personaRepo "rextra-backend/internal/modules/persona/repository"
 	tokenRepo "rextra-backend/internal/modules/token/repository"
@@ -35,7 +37,10 @@ func testDB(t *testing.T) *gorm.DB {
 	if err := db.Exec(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&entity.User{}, &entity.Persona{}, &entity.MembershipPlans{}, &entity.PlanDuration{}, &entity.Memberships{}, &entity.TokenWallet{}); err != nil {
+	if err := db.AutoMigrate(&entity.User{}, &entity.Persona{}, &entity.MembershipPlans{}, &entity.PlanDuration{}, &entity.Memberships{}, &entity.TokenWallet{}, &entity.PaymentTransactions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.AddAccountDeletions(db); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []struct {
@@ -58,6 +63,7 @@ func newService(db *gorm.DB) UserMembershipService {
 		entitlementRepo.NewUserEntitlementRepository(db),
 		tokenRepo.NewTokenWalletRepository(db),
 		personaRepo.NewPersona(db),
+		db,
 	)
 }
 
@@ -120,6 +126,62 @@ func TestClaimStarterNeedsPersona(t *testing.T) {
 	if m.PlanName != "Standard" {
 		t.Fatalf("plan changed without persona: %s", m.PlanName)
 	}
+}
+
+// Someone who deleted their account gets 7 days for a month, then 30 again
+// (user's decision, 2026-12-31).
+func TestReturningUserGetsAShorterTrial(t *testing.T) {
+	db := testDB(t)
+	svc, ctx := newService(db), context.Background()
+	email := uuid.NewString() + "@example.com"
+	join := func() string {
+		t.Helper()
+		u := entity.User{ID: uuid.New(), Fullname: "Uji", Email: email, Password: "x", PhoneNumber: "0812", Role: entity.RoleUser}
+		if err := db.Create(&u).Error; err != nil {
+			t.Fatal(err)
+		}
+		withPersona(t, db, u.ID.String())
+		return u.ID.String()
+	}
+	trial := func(user string, want int) {
+		t.Helper()
+		offer, err := svc.GetMyMembership(ctx, user)
+		if err != nil || offer.StarterTrialDays != want {
+			t.Fatalf("offered %d days (%v), want %d", offer.StarterTrialDays, err, want)
+		}
+		if err := svc.ClaimStarter(ctx, user); err != nil {
+			t.Fatal(err)
+		}
+		m, _ := svc.GetMyMembership(ctx, user)
+		until, _ := time.Parse(time.RFC3339, *m.ExpiredAt)
+		if d := time.Until(until).Hours() / 24; d > float64(want) || d < float64(want)-.1 {
+			t.Fatalf("trial lasts %.1f days, want %d", d, want)
+		}
+	}
+	leave := func(user string) {
+		t.Helper()
+		for _, table := range []string{"memberships WHERE user_id", "personas WHERE user_id", "users WHERE id"} {
+			if err := db.Exec("DELETE FROM "+table+" = ?", user).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := account.MarkDeleted(db, email); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first := join()
+	trial(first, 30)
+	leave(first)
+	second := join()
+	trial(second, 7)
+	leave(second)
+	if err := db.Exec("UPDATE deleted_emails SET deleted_at = deleted_at - interval '1 month'").Error; err != nil {
+		t.Fatal(err)
+	}
+	third := join()
+	trial(third, 30)
+	leave(third)
 }
 
 func TestClaimStarterOnceFor30Days(t *testing.T) {

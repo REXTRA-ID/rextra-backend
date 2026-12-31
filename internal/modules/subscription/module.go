@@ -32,6 +32,7 @@ func InitModule(server *gin.Engine, db *gorm.DB, middleware middleware.Middlewar
 		userEntitlementRepository,
 		tokenWalletRepository,
 		personaRepo.NewPersona(db),
+		db,
 	)
 	cycleService := service.NewSubscriptionCycleService(cycleRepository, membershipRepository)
 

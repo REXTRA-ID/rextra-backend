@@ -22,8 +22,8 @@ import (
 //go:embed page.html
 var page []byte
 
-func InitModule(server *gin.Engine, db *gorm.DB, m middleware.Middleware) {
-	s := Service{db: db}
+func InitModule(server *gin.Engine, db *gorm.DB, m middleware.Middleware, payments settler) {
+	s := Service{db: db, payments: payments}
 	client, err := myfirebase.OptionalAuthClient()
 	if err != nil {
 		log.Fatalf("firebase: %v", err)

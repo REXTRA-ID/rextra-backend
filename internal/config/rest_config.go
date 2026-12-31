@@ -78,7 +78,6 @@ func NewRest() RestConfig {
 
 	// 1. Initialize Base & Master Data Modules
 	auth.InitModule(server, db, middleware, mailerService)
-	account.InitModule(server, db, middleware)
 	user.InitModule(server, db, middleware)
 	action_category.InitModule(server, db, middleware)
 	feature.InitModule(server, db, middleware)
@@ -97,6 +96,7 @@ func NewRest() RestConfig {
 	// 4. Initialize Core Business Modules
 	membership.InitModule(server, db, middleware)
 	paymentService := payment.InitModule(server, db, middleware, gateway)
+	account.InitModule(server, db, middleware, paymentService)
 	subscription.InitModule(server, db, middleware)
 	
 	// Membership tokens end with their period; reads also expire them, this
@@ -104,6 +104,7 @@ func NewRest() RestConfig {
 	go func() {
 		for {
 			_ = expiry.SweepDue(context.Background(), db, time.Now().UTC())
+			if err := account.Purge(context.Background(), db); err != nil { log.Printf("[ACCOUNT] purge: %v", err) }
 			time.Sleep(time.Hour)
 		}
 	}()

@@ -82,5 +82,6 @@ func newMembershipService(db *gorm.DB) subSvc.UserMembershipService {
 		entitlementRepo.NewUserEntitlementRepository(db),
 		tokenRepo.NewTokenWalletRepository(db),
 		personaRepo.NewPersona(db),
+		db,
 	)
 }

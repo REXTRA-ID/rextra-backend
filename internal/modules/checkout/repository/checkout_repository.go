@@ -31,6 +31,7 @@ type (
 		Category string
 		Search   string
 		State    string
+		From, To time.Time // zero: any date
 	}
 
 	checkoutRepository struct {
@@ -73,6 +74,8 @@ func (r *checkoutRepository) GetTransactionsByUserID(ctx context.Context, tx *go
 	case "club": query = query.Where("change_type <> ?", entity.ChangeTypeTokenTopup)
 	case "token": query = query.Where("(change_type = ? OR token_topup_amount > 0)", entity.ChangeTypeTokenTopup)
 	}
+	// The date the app shows: when it was paid, else when it was made.
+	if !filter.From.IsZero() { query = query.Where("COALESCE(paid_at, created_at) >= ? AND COALESCE(paid_at, created_at) < ?", filter.From, filter.To) }
 	now := time.Now().UTC()
 	switch filter.State {
 	case "success": query = query.Where("payment_status = ?", entity.PaymentStatusPaid)

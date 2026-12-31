@@ -12,6 +12,7 @@ import (
 	"rextra-backend/internal/entity"
 	myerror "rextra-backend/internal/pkg/error"
 
+	"rextra-backend/internal/modules/account"
 	membershipRepo "rextra-backend/internal/modules/membership/repository"
 	userRepo "rextra-backend/internal/modules/user/repository"
 	entitlementRepo "rextra-backend/internal/modules/user_entitlement/repository"
@@ -38,6 +39,7 @@ type (
 		entitlementRepo    entitlementRepo.UserEntitlementRepository
 		tokenRepo          tokenRepo.TokenWalletRepository
 		personaRepo        personaRepo.PersonaRepository
+		db                 *gorm.DB
 	}
 )
 
@@ -48,6 +50,7 @@ func NewUserMembershipService(
 	entitlementRepo entitlementRepo.UserEntitlementRepository,
 	tokenRepo tokenRepo.TokenWalletRepository,
 	personaRepo personaRepo.PersonaRepository,
+	db *gorm.DB,
 ) UserMembershipService {
 	return &userMembershipService{
 		membershipRepo:     membershipRepo,
@@ -56,6 +59,7 @@ func NewUserMembershipService(
 		entitlementRepo:    entitlementRepo,
 		tokenRepo:          tokenRepo,
 		personaRepo:        personaRepo,
+		db:                 db,
 	}
 }
 
@@ -91,12 +95,28 @@ func (s *userMembershipService) GetMyMembership(ctx context.Context, userID stri
 	if err != nil { return dto_response.GetUserMembershipResponse{}, myerror.InvalidRequest(err) }
 	membership, err := s.currentMembership(ctx, parsedUserID)
 	if err != nil { return dto_response.GetUserMembershipResponse{}, err }
-	return toDetailResponse(membership), nil
+	resp := toDetailResponse(membership)
+	if resp.StarterTrialDays, err = s.trialDays(ctx, userID); err != nil { return dto_response.GetUserMembershipResponse{}, err }
+	return resp, nil
 }
 
 // starterTrialDays is the Starter Plan (free trial) length fixed by the
-// Rextra Club RFS: 30 days from the moment the user claims it.
-const starterTrialDays = 30
+// Rextra Club RFS: 30 days from the moment the user claims it. Someone whose
+// account was deleted less than a month ago gets returningTrialDays (user's
+// decision, 2026-12-31).
+const (
+	starterTrialDays   = 30
+	returningTrialDays = 7
+)
+
+func (s *userMembershipService) trialDays(ctx context.Context, userID string) (int, error) {
+	user, err := s.userRepo.GetById(ctx, nil, userID)
+	if err != nil { return 0, myerror.DatabaseError(err) }
+	returning, err := account.RecentlyDeleted(ctx, s.db, user.Email)
+	if err != nil { return 0, myerror.DatabaseError(err) }
+	if returning { return returningTrialDays, nil }
+	return starterTrialDays, nil
+}
 
 // currentMembership returns the user's membership row, creating the default
 // Standard row for users who have none yet (new accounts only get a row from
@@ -163,8 +183,10 @@ func (s *userMembershipService) ClaimStarter(ctx context.Context, userID string)
 	starterPlan, err := s.membershipPlanRepo.GetByPlanName(ctx, nil, entity.PlanNameStarter)
 	if err != nil { return myerror.RecordNotFound("starter plan") }
 
+	days, err := s.trialDays(ctx, userID)
+	if err != nil { return err }
 	now := time.Now().UTC()
-	expiredAt := now.AddDate(0, 0, starterTrialDays)
+	expiredAt := now.AddDate(0, 0, days)
 
 	membership.PlanID = &starterPlan.ID
 	membership.PlanName = starterPlan.PlanName

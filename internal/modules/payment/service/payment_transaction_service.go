@@ -118,20 +118,30 @@ func (s *paymentTransactionService) settlePaid(ctx context.Context, transactionI
 		default:
 			return nil
 		}
-		// The account was deleted after the bill was made: there is nobody to
-		// activate for, so record the money for a refund.
-		var owners int64
-		if err := tx.Model(&entity.User{}).Where("id = ?", trx.UserID).Count(&owners).Error; err != nil { return err }
-		if owners == 0 {
-			log.Printf("[PAYMENT] %s was paid after its account was deleted: refund needed", trx.TransactionID)
-			trx.MarkPaid(paidAt, rawBody)
-			note := "Akun sudah dihapus sebelum pembayaran masuk. Dana perlu dikembalikan."
+		// Deleting an account first asks Xendit about its open bills, so this
+		// is rare: the bill was cancelled or ran out, the account was
+		// deleted, and then the money came. Nothing can be activated, and
+		// the user bears it (user's decision, 2026-12-31).
+		gone, err := ownerGone(tx, trx)
+		if err != nil { return err }
+		if gone {
+			log.Printf("[PAYMENT] %s was paid after its account was deleted", trx.TransactionID)
+			trx.MarkPaid(paidAt, nil)
+			note := "Akun sudah dihapus sebelum pembayaran masuk."
 			trx.CancelNote = &note
 			_, err := s.paymentRepo.Update(ctx, tx, trx)
 			return err
 		}
 		return s.activatePaid(ctx, tx, trx, paidAt, rawBody)
 	})
+}
+
+// ownerGone tells whether the account behind a transaction was deleted. What
+// the gateway sends about it then names the payer and must not be stored.
+func ownerGone(tx *gorm.DB, trx entity.PaymentTransactions) (bool, error) {
+	var n int64
+	err := tx.Model(&entity.User{}).Where("id = ?", trx.UserID).Count(&n).Error
+	return n == 0, err
 }
 
 // membershipTokensExpire: membership tokens have no end date for now (user's
@@ -368,6 +378,7 @@ func (s *paymentTransactionService) closeUnpaid(ctx context.Context, transaction
 		var trx entity.PaymentTransactions
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("transaction_id = ?", transactionID).First(&trx).Error; err != nil { return err }
 		if trx.PaymentStatus != entity.PaymentStatusPending { return nil }
+		if gone, err := ownerGone(tx, trx); err != nil { return err } else if gone { rawBody = nil }
 		if status == entity.PaymentStatusExpired { trx.MarkExpired(rawBody) } else { trx.MarkFailed(rawBody) }
 		_, err := s.paymentRepo.Update(ctx, tx, trx)
 		return err

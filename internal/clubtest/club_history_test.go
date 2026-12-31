@@ -2,6 +2,7 @@ package clubtest
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -220,5 +221,42 @@ func TestRepeatPointsToTheWaitingInvoice(t *testing.T) {
 	waiting := historyTrx(t, db, u, entity.ChangeTypeTokenTopup, 10, tokenItems, entity.PaymentStatusPending)
 	if r := repeatOf(t, db, u, old.TransactionID); r.PendingTransactionID != waiting.TransactionID {
 		t.Errorf("pending = %q, want %q", r.PendingTransactionID, waiting.TransactionID)
+	}
+}
+
+// The period filter goes by the date the app shows: the payment, else the
+// order (user's decision, 2026-12-31).
+func TestHistoryPeriod(t *testing.T) {
+	db := setup(t)
+	u := newUser(t, db)
+	day := func(d, h int) time.Time { return time.Date(2026, 12, d, h, 0, 0, 0, time.FixedZone("WIB", 7*3600)) }
+	put := func(made time.Time, paid *time.Time) string {
+		trx := historyTrx(t, db, u, entity.ChangeTypeNewPurchase, 0, planItems, entity.PaymentStatusPaid)
+		must(t, db.Model(&entity.PaymentTransactions{}).Where("transaction_id = ?", trx.TransactionID).
+			UpdateColumns(map[string]any{"created_at": made, "paid_at": paid}).Error)
+		return trx.TransactionID
+	}
+	late, start, next := day(11, 1), day(10, 0), day(12, 0)
+	paidNextDay := put(day(10, 23), &late)
+	firstMoment := put(start, nil)
+	put(next, nil)
+
+	list := func(from, to time.Time) []string { return history(t, db, u, dto_request.MyTransactionFilterRequest{From: from, To: to}) }
+	if got := list(day(11, 0), next); !slices.Equal(got, []string{paidNextDay}) {
+		t.Errorf("11 Dec = %v", got)
+	}
+	if got := list(start, day(11, 0)); !slices.Equal(got, []string{firstMoment}) {
+		t.Errorf("10 Dec = %v", got)
+	}
+	if got := list(day(1, 0), day(32, 0)); len(got) != 3 {
+		t.Errorf("31 days = %v", got)
+	}
+	if got := list(time.Time{}, time.Time{}); len(got) != 3 {
+		t.Errorf("older app without dates = %v", got)
+	}
+	for _, bad := range [][2]time.Time{{day(1, 0), day(33, 0)}, {next, start}, {start, {}}, {{}, next}} {
+		if _, _, err := topupService(db, &fakeXendit{}).GetTransactions(context.Background(), u.ID, dto_request.MyTransactionFilterRequest{From: bad[0], To: bad[1]}); err == nil {
+			t.Errorf("%v must be refused", bad)
+		}
 	}
 }

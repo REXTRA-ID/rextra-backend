@@ -447,9 +447,16 @@ func (s *checkoutService) GetTransaction(ctx context.Context, userID uuid.UUID, 
 	return toTransactionDetailResponse(trx), nil
 }
 
+// maxHistorySpan is the longest period Riwayat Transaksi shows at once (user's
+// decision, 2026-12-31).
+const maxHistorySpan = 31*24*time.Hour + time.Hour // an hour for a clock change
+
 func (s *checkoutService) GetTransactions(ctx context.Context, userID uuid.UUID, req dto_request.MyTransactionFilterRequest) ([]dto_response.MyTransactionListResponse, int64, error) {
+	if req.From.IsZero() != req.To.IsZero() || req.To.Before(req.From) || req.To.Sub(req.From) > maxHistorySpan {
+		return nil, 0, myerror.New("Rentang tanggal paling lama 31 hari.", myerror.Error_InvalidRequest)
+	}
 	pageSize := req.PageSize; if pageSize == 0 { pageSize = 20 }
-	filter := repository.GetTransactionsFilter{Page: req.Page, PageSize: pageSize, Status: req.Status, Category: req.Category, Search: req.Search, State: req.State}
+	filter := repository.GetTransactionsFilter{From: req.From, To: req.To, Page: req.Page, PageSize: pageSize, Status: req.Status, Category: req.Category, Search: req.Search, State: req.State}
 	trxs, total, err := s.repo.GetTransactionsByUserID(ctx, nil, userID, filter)
 	if err != nil { return nil, 0, myerror.DatabaseError(err) }
 	var res []dto_response.MyTransactionListResponse

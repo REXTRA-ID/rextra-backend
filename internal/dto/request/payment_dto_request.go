@@ -1,5 +1,7 @@
 package dto_request
 
+import "time"
+
 type MakeNewTransactionMembershipRequest struct {
 	PlanID        string  `json:"plan_id" binding:"required"`
 	DurationID    string  `json:"duration_id" binding:"required"`
@@ -38,6 +40,10 @@ type MyTransactionFilterRequest struct {
 	// State is the status the app shows: success, pending (still payable),
 	// failed (failed, expired, or pending past its deadline), cancelled.
 	State string `form:"state" binding:"omitempty,oneof=success pending failed cancelled"`
+	// From (included) and To (excluded) go together and span at most 31
+	// days. They are moments, so a day starts and ends in the phone's zone.
+	From time.Time `form:"from" time_format:"2006-01-02T15:04:05Z07:00"`
+	To   time.Time `form:"to" time_format:"2006-01-02T15:04:05Z07:00"`
 }
 
 type CancelTransactionRequest struct {
