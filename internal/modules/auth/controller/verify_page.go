@@ -1,0 +1,69 @@
+package controller
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/base64"
+	"html/template"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"rextra-backend/internal/pkg/invoice"
+	"rextra-backend/internal/pkg/response"
+
+	"github.com/gin-gonic/gin"
+)
+
+var (
+	//go:embed verify_page.html
+	verifyHTML string
+	//go:embed rexi-berhasil.webp
+	rexiDone []byte
+	//go:embed rexi-gagal.webp
+	rexiFailed []byte
+
+	verifyTemplate = template.Must(template.New("verify").Parse(verifyHTML))
+)
+
+type verifyPage struct {
+	Title, Text     string
+	Logo, Rexi, App template.URL
+}
+
+func image(kind string, data []byte) template.URL {
+	return template.URL("data:image/" + kind + ";base64," + base64.StdEncoding.EncodeToString(data))
+}
+
+// wantsPage tells a browser that opened the link from the app, which calls the
+// same address and reads JSON.
+func wantsPage(ctx *gin.Context) bool {
+	return strings.Contains(ctx.GetHeader("Accept"), "text/html")
+}
+
+// sendVerifyPage shows the outcome and a button that opens the app. The app
+// repeats the check with the same token, which is harmless.
+func sendVerifyPage(ctx *gin.Context, token string, res response.Response) {
+	page := verifyPage{
+		Title: "Verifikasi berhasil",
+		Text:  "Akun kamu sudah aktif. Buka aplikasi, lalu masuk.",
+		Logo:  image("png", invoice.Wordmark()),
+		Rexi:  image("webp", rexiDone),
+		App:   template.URL("rextra://app/verifikasi-akun?token=" + url.QueryEscape(token)),
+	}
+	if !res.Success {
+		page.Rexi = image("webp", rexiFailed)
+		page.Title, page.Text = "Tautan tidak berlaku", "Tautan ini sudah lewat 24 jam atau tidak lengkap. Minta tautan baru di aplikasi."
+		if res.StatusCode >= http.StatusInternalServerError {
+			page.Title, page.Text, page.App = "Verifikasi belum berhasil", "Ada gangguan di server kami. Buka lagi tautan dari emailmu beberapa saat lagi.", ""
+		}
+	}
+	var body bytes.Buffer
+	if err := verifyTemplate.Execute(&body, page); err != nil {
+		response.NewFailed("failed show page", err).Send(ctx)
+		return
+	}
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Header("Referrer-Policy", "no-referrer")
+	res.SendPage(ctx, body.Bytes())
+}

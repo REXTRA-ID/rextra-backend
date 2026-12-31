@@ -82,6 +82,12 @@ func (r Response) Send(ctx *gin.Context) {
 	ctx.JSON(sendStatus, r)
 }
 
+// SendPage answers a browser with a page instead of JSON.
+func (r Response) SendPage(ctx *gin.Context, html []byte) {
+	r.record(ctx)
+	ctx.Data(r.StatusCode, "text/html; charset=utf-8", html)
+}
+
 func (r Response) SendWithAbort(ctx *gin.Context) {
 	sendStatus := r.StatusCode
 	r.record(ctx)

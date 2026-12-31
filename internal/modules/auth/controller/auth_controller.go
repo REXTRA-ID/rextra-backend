@@ -70,12 +70,15 @@ func (c *authController) Login(ctx *gin.Context) {
 
 func (c *authController) Verify(ctx *gin.Context) {
 	token := ctx.Query("token")
+	res := response.NewSuccess("success verify account", nil)
 	if err := c.authService.Verify(ctx, token); err != nil {
-		response.NewFailed("failed verify account", err).Send(ctx)
+		res = response.NewFailed("failed verify account", err)
+	}
+	if wantsPage(ctx) {
+		sendVerifyPage(ctx, token, res)
 		return
 	}
-
-	response.NewSuccess("success verify account", nil).Send(ctx)
+	res.Send(ctx)
 }
 
 func (h *authController) SendVerificationEmail(ctx *gin.Context) {
