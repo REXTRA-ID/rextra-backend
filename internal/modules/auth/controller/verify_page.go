@@ -45,6 +45,16 @@ func wantsPage(ctx *gin.Context) bool {
 	return strings.Contains(ctx.GetHeader("Accept"), "text/html")
 }
 
+// userWeb is a page of the web version of the phone app, or "" when it is not
+// set up. The other website is for admins.
+func userWeb(path string) string {
+	base := strings.TrimRight(os.Getenv("USER_WEB_URL"), "/")
+	if base == "" {
+		return ""
+	}
+	return base + path
+}
+
 // sendVerifyPage shows the outcome and a button that opens the app. The app
 // repeats the check with the same token, which is harmless.
 func sendVerifyPage(ctx *gin.Context, token string, res response.Response) {
@@ -54,8 +64,10 @@ func sendVerifyPage(ctx *gin.Context, token string, res response.Response) {
 		Logo:  image("png", invoice.Wordmark()),
 		Rexi:  image("webp", rexiDone),
 		App:   template.URL("rextra://app/verifikasi-akun?token=" + url.QueryEscape(token)),
+		Web:   userWeb("/login"),
 	}
 	if !res.Success {
+		page.Web = ""
 		page.Rexi = image("webp", rexiFailed)
 		page.Title, page.Text = "Tautan tidak berlaku", "Tautan ini sudah lewat 24 jam atau tidak lengkap. Minta tautan baru di aplikasi."
 		if res.StatusCode >= http.StatusInternalServerError {
@@ -69,10 +81,13 @@ func sendVerifyPage(ctx *gin.Context, token string, res response.Response) {
 // password. The page never uses up the link.
 func sendResetPage(ctx *gin.Context, token string, res response.Response) {
 	query := "?token=" + url.QueryEscape(token)
-	web := os.Getenv("FE_URL") + "/change-password" + query
+	web := userWeb("/forgot/new" + query)
+	if web == "" {
+		web = os.Getenv("FE_URL") + "/change-password" + query
+	}
 	page := verifyPage{
 		Title: "Buat kata sandi baru",
-		Text:  "Lanjutkan di aplikasi REXTRA. Kalau kamu memakai laptop atau belum memasang aplikasinya, buat di halaman web.",
+		Text:  "Lanjutkan di aplikasi REXTRA. Kalau kamu memakai laptop atau belum memasang aplikasinya, lanjut di browser.",
 		Logo:  image("png", invoice.Wordmark()),
 		Rexi:  image("webp", rexiDone),
 		App:   template.URL("rextra://app/forgot/new" + query),

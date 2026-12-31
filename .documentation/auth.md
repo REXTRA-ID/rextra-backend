@@ -207,6 +207,7 @@ All authentication routes are prefixed with `/api/v1/auth`.
 
 - **Endpoint**: `POST /api/v1/auth/change`
 - **Authentication**: None
+- **Pages**: links in emails open `/auth/verify` and `/auth/reset`. Outside the app they continue at `USER_WEB_URL` (the web version of the phone app). Without it the reset page falls back to `FE_URL/change-password` on the admin website.
 - **Description**: Sets a new password for a user using a token from the "Forget Password" flow. In the same transaction it ends every login of that user and removes their phones from push notifications, so each device has to log in again. Access tokens issued before the `sid` claim existed cannot be ended; they run out within 7 days.
 - **Query Parameter**: `token` (The password reset token from the email link).
 - **Request Body**:

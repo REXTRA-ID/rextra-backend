@@ -7,8 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"html"
 	"net/url"
 	"os"
 	"strconv"
@@ -163,15 +161,21 @@ func (s *checkoutService) EmailInvoice(ctx context.Context, userID uuid.UUID, tr
 	if err != nil {
 		return "", myerror.New("faktur gagal dibuat", myerror.SystemError)
 	}
-	name := user.Fullname
-	if name == "" {
-		name = "Sobat REXTRA"
+	rows := []mailer.Row{{Label: "Nomor transaksi", Value: trx.TransactionID}}
+	for _, line := range inv.Items {
+		rows = append(rows, mailer.Row{Label: "Pembelian", Value: line.Name})
 	}
-	body := fmt.Sprintf(`<p>Halo %s,</p>
-<p>Terima kasih atas pembayaranmu. Faktur transaksi <b>%s</b> sebesar <b>%s</b> terlampir dalam email ini.</p>
-<p>Butuh bantuan? Hubungi WhatsApp REXTRA %s.</p>
-<p>Salam,<br>REXTRA</p>`, html.EscapeString(name), html.EscapeString(trx.TransactionID), invoice.Rupiah(trx.TotalAmount), invoice.SupportPhone)
-	if err := SendInvoiceMail(user.Email, "Faktur REXTRA "+trx.TransactionID, body, invoice.FileName(trx.TransactionID), pdf); err != nil {
+	rows = append(rows, mailer.Row{Label: "Total dibayar", Value: invoice.Rupiah(trx.TotalAmount)})
+	mail := mailer.Mailer{}.SetPage(mailer.Page{
+		Rexi: mailer.RexiDocument, Title: "Faktur pembayaranmu", Name: user.Fullname,
+		Preview: "Terima kasih atas pembayaranmu.",
+		Text:    []string{"Terima kasih atas pembayaranmu. Fakturnya terlampir di email ini dalam bentuk PDF."},
+		Rows:    rows,
+	})
+	if mail.Error != nil {
+		return "", myerror.New("Email faktur gagal dikirim. Coba lagi nanti.", myerror.SystemError_SendEmail)
+	}
+	if err := SendInvoiceMail(user.Email, "Faktur REXTRA "+trx.TransactionID, mail.Body, invoice.FileName(trx.TransactionID), pdf); err != nil {
 		return "", myerror.New("Email faktur gagal dikirim. Coba lagi nanti.", myerror.SystemError_SendEmail)
 	}
 	return user.Email, nil

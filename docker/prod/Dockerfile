@@ -9,8 +9,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/rextra main.go
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/rextra ./rextra
-# Dibaca saat berjalan: templat email dan data awal.
-COPY --from=build /src/internal/pkg/email/template ./internal/pkg/email/template
+# Dibaca saat berjalan: data awal.
 COPY --from=build /src/db/seeder/data ./db/seeder/data
 ENV GIN_MODE=release
 # Coolify memindahkan pengunjung ke versi baru hanya setelah ini berhasil, dan

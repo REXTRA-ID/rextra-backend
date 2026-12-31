@@ -27,7 +27,7 @@ p{margin:0;color:#4a4f57}
 <h1>{{.Title}}</h1>
 <p>{{.Text}}</p>
 {{if .App}}<a class="open" href="{{.App}}"{{if .Intent}} data-android="{{.Intent}}"{{end}}>Buka aplikasi REXTRA</a>
-{{if .Web}}<a class="web" href="{{.Web}}">Buat di halaman web</a>{{else}}<p class="note">Kalau halaman ini terbuka di laptop, buka aplikasi REXTRA di HP kamu.</p>{{end}}{{end}}
+{{if .Web}}<a class="web" href="{{.Web}}">Lanjut di browser</a>{{else}}<p class="note">Kalau halaman ini terbuka di laptop, buka aplikasi REXTRA di HP kamu.</p>{{end}}{{end}}
 </main>
 {{if .App}}<script>
 // Sebagian browser menolak membuka aplikasi tanpa ketukan; tombolnya tetap ada.

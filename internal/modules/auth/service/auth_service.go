@@ -29,8 +29,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const verificationSubject = "Verifikasi akun REXTRA"
-
 // claimPasswordPrint holds passwordFingerprint in a reset-password token.
 const claimPasswordPrint = "pwd"
 
@@ -126,10 +124,7 @@ func (s *authService) Register(ctx context.Context, req dto_request.RegisterRequ
 	}
 
 	token = fmt.Sprintf("%s/auth/verify?token=%s", os.Getenv("APP_URL"), token)
-	if err := s.mailService.MakeMail("./internal/pkg/email/template/verification_email.html", map[string]any{
-		"Fullname": createResult.Fullname,
-		"Verify":   token,
-	}).Send(createResult.Email, verificationSubject).Error; err != nil {
+	if err := s.mailService.SetPage(verificationMail(createResult.Fullname, token)).Send(createResult.Email, verificationSubject).Error; err != nil {
 		return dto_response.RegisterResponse{}, err
 	}
 
@@ -209,10 +204,7 @@ func (s *authService) ForgetPassword(ctx context.Context, req dto_request.Forget
 	if err != nil { return err }
 
 	token = fmt.Sprintf("%s/auth/reset?token=%s", os.Getenv("APP_URL"), token)
-	if err := s.mailService.MakeMail("./internal/pkg/email/template/forget_password_email.html", map[string]any{
-		"Fullname": user.Fullname,
-		"Link":     token,
-	}).Send(user.Email, "Buat kata sandi baru REXTRA").Error; err != nil { return err }
+	if err := s.mailService.SetPage(resetMail(user.Fullname, token)).Send(user.Email, resetSubject).Error; err != nil { return err }
 	return nil
 }
 
@@ -330,7 +322,7 @@ func (s *authService) SendVerificationEmail(ctx context.Context, email string) e
 	}, 24*time.Hour)
 	if err != nil { return err }
 	token = fmt.Sprintf("%s/auth/verify?token=%s", os.Getenv("APP_URL"), token)
-	if err := s.mailService.MakeMail("./internal/pkg/email/template/verification_email.html", map[string]any{"Fullname": user.Fullname, "Verify": token}).Send(user.Email, verificationSubject).Error; err != nil { return err }
+	if err := s.mailService.SetPage(verificationMail(user.Fullname, token)).Send(user.Email, verificationSubject).Error; err != nil { return err }
 	return nil
 }
 

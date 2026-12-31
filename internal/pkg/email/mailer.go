@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 
 	"gopkg.in/gomail.v2"
 )
@@ -64,31 +65,44 @@ func (m Mailer) SetBodyRaw(html string) Mailer {
 	return m
 }
 
-func (m Mailer) Send(toEmail, subject string) Mailer {
-	mailer := gomail.NewMessage()
-	mailer.SetHeader("From", mailer.FormatAddress(m.emailConfig.AuthEmail, m.emailConfig.SenderName))
-	mailer.SetHeader("To", toEmail)
-	mailer.SetHeader("Subject", subject)
-	mailer.SetBody("text/html", m.Body)
-	for _, a := range m.attachments {
-		data := a.data
-		mailer.Attach(a.name, gomail.SetCopyFunc(func(w io.Writer) error {
+func (m Mailer) message(toEmail, subject string) *gomail.Message {
+	msg := gomail.NewMessage()
+	msg.SetHeader("From", msg.FormatAddress(m.emailConfig.AuthEmail, m.emailConfig.SenderName))
+	msg.SetHeader("To", toEmail)
+	msg.SetHeader("Subject", subject)
+	msg.SetBody("text/html", m.Body)
+	copyOf := func(data []byte) gomail.FileSetting {
+		return gomail.SetCopyFunc(func(w io.Writer) error {
 			_, err := w.Write(data)
 			return err
-		}))
+		})
 	}
+	// Only the pictures the page shows travel with it.
+	files, _ := pictures.ReadDir("img")
+	for _, f := range files {
+		if !strings.Contains(m.Body, "cid:"+f.Name()) {
+			continue
+		}
+		if data, err := pictures.ReadFile("img/" + f.Name()); err == nil {
+			msg.Embed(f.Name(), copyOf(data))
+		}
+	}
+	for _, a := range m.attachments {
+		msg.Attach(a.name, copyOf(a.data))
+	}
+	return msg
+}
 
+func (m Mailer) Send(toEmail, subject string) Mailer {
+	if m.Error != nil {
+		return m
+	}
 	dialer := gomail.NewDialer(
 		m.emailConfig.Host,
 		m.emailConfig.Port,
 		m.emailConfig.AuthEmail,
 		m.emailConfig.AuthPassword,
 	)
-
-	if err := dialer.DialAndSend(mailer); err != nil {
-		m.Error = err
-		return m
-	}
-
+	m.Error = dialer.DialAndSend(m.message(toEmail, subject))
 	return m
 }

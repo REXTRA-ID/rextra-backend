@@ -9,6 +9,7 @@ import (
 
 	"rextra-backend/internal/modules/auth/service"
 	myerror "rextra-backend/internal/pkg/error"
+	"rextra-backend/internal/pkg/response"
 
 	"github.com/gin-gonic/gin"
 )
@@ -57,5 +58,32 @@ func TestResetPage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Users on a laptop continue in the phone app's web version, never in the
+// admin website.
+func TestPagesOpenTheUserWeb(t *testing.T) {
+	t.Setenv("FE_URL", "https://admin.example")
+	t.Setenv("USER_WEB_URL", "https://app.example/")
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/reset", NewAuth(fakeReset{}).ResetPage)
+	r.GET("/verify", func(ctx *gin.Context) { sendVerifyPage(ctx, "aa.bb", response.NewSuccess("ok", nil)) })
+	for path, has := range map[string][]string{
+		"/reset?token=aa.bb": {`href="https://app.example/forgot/new?token=aa.bb"`,
+			`S.browser_fallback_url=https%3A%2F%2Fapp.example%2Fforgot%2Fnew%3Ftoken%3Daa.bb;end"`, "Lanjut di browser"},
+		"/verify": {`href="https://app.example/login"`, "Lanjut di browser"},
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		for _, s := range has {
+			if !strings.Contains(w.Body.String(), s) {
+				t.Errorf("%s misses %q", path, s)
+			}
+		}
+		if strings.Contains(w.Body.String(), "admin.example") {
+			t.Errorf("%s sends the user to the admin website", path)
+		}
 	}
 }
