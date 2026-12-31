@@ -1,0 +1,99 @@
+name: CI
+
+# Berjalan di setiap push ke branch mana pun. "Lulus" hijau berarti commit ini
+# aman digabung ke main. "Pustaka" terpisah: celah baru di pustaka orang lain
+# bisa muncul kapan saja dan tidak boleh menahan perbaikan mendesak.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 22 * * 0" # Senin 05.00 WIB
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  periksa:
+    name: Periksa
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.26", check-latest: true }
+      - run: go mod tidy -diff
+      - run: go build ./...
+      - run: go vet ./...
+
+  tes:
+    name: Tes ${{ matrix.bagian }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        bagian: [0, 1, 2, 3, 4]
+    services:
+      db:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: ci }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.26", check-latest: true }
+      - run: scripts/ci/test.sh ${{ matrix.bagian }} 5
+        env:
+          TEST_DATABASE_URL: host=localhost user=postgres password=ci dbname=ci port=5432 sslmode=disable
+
+  sistem:
+    name: Sistem
+    uses: ./.github/workflows/sistem.yml
+    with:
+      backend-ref: ${{ github.sha }}
+
+  rahasia:
+    name: Rahasia
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Cari kunci dan kata sandi di seluruh riwayat
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner --gitleaks-ignore-path /repo/.gitleaksignore
+      - name: Periksa berkas alur CI
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12
+
+  pustaka:
+    name: Pustaka
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.26", check-latest: true }
+      - name: Celah di pustaka yang benar-benar dipanggil kode ini
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  lulus:
+    name: Lulus
+    if: always()
+    needs: [periksa, tes, sistem, rahasia]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Semua pemeriksaan wajib harus hijau
+        env:
+          HASIL: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$HASIL"
+          for h in $HASIL; do [ "$h" = success ] || exit 1; done

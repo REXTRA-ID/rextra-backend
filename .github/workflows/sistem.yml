@@ -1,0 +1,54 @@
+name: Sistem
+
+# Uji backend dan REXTRA-AI bersama, dari image produksi. Dipanggil CI kedua
+# repo; yang memanggil mengisi versi repo-nya sendiri. Repo pasangannya memakai
+# branch bernama sama bila ada, supaya perubahan di dua repo diuji berpasangan;
+# selain itu main.
+on:
+  workflow_call:
+    inputs:
+      backend-ref: { type: string, default: "" }
+      ai-ref: { type: string, default: "" }
+
+permissions:
+  contents: read
+
+jobs:
+  uji:
+    name: Uji
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Pilih versi kedua repo
+        id: pilih
+        env:
+          CABANG: ${{ github.head_ref || github.ref_name }}
+          BACKEND: ${{ inputs.backend-ref }}
+          AI: ${{ inputs.ai-ref }}
+        run: |
+          pasangan() {
+            if git ls-remote --exit-code "https://github.com/REXTRA-ID/$1" "refs/heads/$CABANG" > /dev/null; then
+              echo "refs/heads/$CABANG"
+            else
+              echo main
+            fi
+          }
+          {
+            echo "backend=${BACKEND:-$(pasangan rextra-backend)}"
+            echo "ai=${AI:-$(pasangan REXTRA-AI)}"
+          } | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: REXTRA-ID/rextra-backend
+          ref: ${{ steps.pilih.outputs.backend }}
+          path: backend
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: REXTRA-ID/REXTRA-AI
+          ref: ${{ steps.pilih.outputs.ai }}
+          path: ai
+          persist-credentials: false
+      - run: python3 backend/scripts/ci/sistem/uji.py
+        env:
+          AI_DIR: ${{ github.workspace }}/ai

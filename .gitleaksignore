@@ -1,0 +1,18 @@
+# Sudah diperiksa 2026-12-31: kunci Firebase aplikasi (memang publik), token contoh, dan id sesi tes.
+# Jangan menambah baris tanpa memastikan nilainya bukan rahasia; rahasia yang bocor harus diganti.
+2136a79712cb2486d62fca0ab6a5a2f6e89fbd46:docs/rextra-backend-docs/Auth/Logout.bru:generic-api-key:19
+264feaa98d87ab07d47c7392e161b61d2efd3058:internal/modules/realtime/realtime_test.go:generic-api-key:286
+6cc6e4a7cd5db991c754d54ed4ce01c8826895eb:internal/modules/realtime/realtime_test.go:generic-api-key:281
+85ebda79f7f0f31acf0c8332376ed0be10220e8f:docs/rextra-backend-docs/Auth/Change Password.bru:jwt:14
+85ebda79f7f0f31acf0c8332376ed0be10220e8f:docs/rextra-backend-docs/Auth/Change Password.bru:jwt:8
+978ddca53291c3a70d73fd07839d6e23249aa918:docs/rextra-backend-docs/Persona/Create.bru:jwt:18
+978ddca53291c3a70d73fd07839d6e23249aa918:docs/rextra-backend-docs/Persona/Get By User Id.bru:jwt:18
+978ddca53291c3a70d73fd07839d6e23249aa918:docs/rextra-backend-docs/Persona/Update.bru:jwt:18
+9cb349a23f3f197d9e5f5bd83b481c694d3e9bf8:docs/rextra-backend-docs/Auth/Verify Account.bru:jwt:14
+9cb349a23f3f197d9e5f5bd83b481c694d3e9bf8:docs/rextra-backend-docs/Auth/Verify Account.bru:jwt:8
+edb81fe14b26ce762a123fa2de299df16f90935b:docs/rextra-backend-docs/Auth/Change Password.bru:jwt:14
+edb81fe14b26ce762a123fa2de299df16f90935b:docs/rextra-backend-docs/Auth/Change Password.bru:jwt:8
+edb81fe14b26ce762a123fa2de299df16f90935b:docs/rextra-backend-docs/Auth/Logout.bru:generic-api-key:19
+edb81fe14b26ce762a123fa2de299df16f90935b:docs/rextra-backend-docs/Auth/Verify Account.bru:jwt:14
+edb81fe14b26ce762a123fa2de299df16f90935b:docs/rextra-backend-docs/Auth/Verify Account.bru:jwt:8
+ffa5fcb23df55fec919c7a45fe1a9e28cb4b58a9:docs/rextra-backend-docs/Auth/Me.bru:jwt:14
