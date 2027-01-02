@@ -49,6 +49,16 @@ func TestAMinorIsToldApart(t *testing.T) {
 	}
 }
 
+func TestMinimumAgeIs13(t *testing.T) {
+	now := time.Date(2027, 1, 2, 5, 0, 0, 0, time.UTC)
+	if _, err := parseBirthDate("2014-01-02", now); err != nil {
+		t.Errorf("13 today must be accepted: %v", err)
+	}
+	if _, err := parseBirthDate("2014-01-03", now); err == nil {
+		t.Error("13 tomorrow must be refused")
+	}
+}
+
 func TestRegisterCarriesBirthDate(t *testing.T) {
 	u, err := registerUser(dto_request.RegisterRequest{BirthDate: "2005-03-04"}, "h")
 	if err != nil || u.BirthDate == nil || u.BirthDate.Format(time.DateOnly) != "2005-03-04" {

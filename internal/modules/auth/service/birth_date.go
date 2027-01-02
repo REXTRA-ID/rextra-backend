@@ -12,10 +12,9 @@ import (
 	myerror "rextra-backend/internal/pkg/error"
 )
 
-// Outside these ages the date is a typo, such as the current year.
 const (
-	minUserAge = 10
-	maxUserAge = 100
+	minUserAge = 13  // the minimum age in the terms of service
+	maxUserAge = 100 // older is a typo
 )
 
 // parseBirthDate returns nil for an empty value: older clients send none.
@@ -30,7 +29,7 @@ func parseBirthDate(value string, now time.Time) (*time.Time, error) {
 	}
 	today := entity.Today(now)
 	if born.After(today.AddDate(-minUserAge, 0, 0)) || born.Before(today.AddDate(-maxUserAge, 0, 0)) {
-		return nil, errors.New("birth_date: age must be 10 to 100")
+		return nil, errors.New("birth_date: age must be 13 to 100")
 	}
 	return &born, nil
 }
