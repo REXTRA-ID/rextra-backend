@@ -37,10 +37,11 @@ func InitModule(server *gin.Engine, db *gorm.DB, m middleware.Middleware) {
 		go worker{db: db, sender: s, project: project}.run(context.Background())
 		log.Printf("[PUSH] sending from project %s", project)
 	}
-	r := server.Group("/api/v1/push", m.Authenticate())
-	r.GET("/config", c.config)
-	r.PUT("/device", c.register)
-	r.DELETE("/device", c.unregister)
+	r := server.Group("/api/v1/push")
+	r.GET("/config", m.Authenticate(), c.config)
+	r.PUT("/device", m.Authenticate(), c.register)
+	// Part of signing out, which everyone may do.
+	r.DELETE("/device", m.AuthenticateAnyAge(), c.unregister)
 }
 
 func newFCM(ctx context.Context, project string) (sender, error) {

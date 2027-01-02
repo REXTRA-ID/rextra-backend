@@ -64,7 +64,7 @@ func register(server *gin.Engine, s Service, m middleware.Middleware) {
 		log.Printf("[ACCOUNT] %s deleted by admin %s", user.ID, c.GetString("user_id"))
 		response.NewSuccess("account deleted", nil).Send(c)
 	})
-	server.DELETE("/api/v1/auth/me", m.Authenticate(), func(c *gin.Context) {
+	server.DELETE("/api/v1/auth/me", m.AuthenticateAnyAge(), func(c *gin.Context) {
 		var in struct {
 			Confirm string `json:"confirm"`
 		}

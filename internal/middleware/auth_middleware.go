@@ -2,10 +2,12 @@ package middleware
 
 import (
 	"errors"
+	"rextra-backend/internal/entity"
 	myerror "rextra-backend/internal/pkg/error"
 	myjwt "rextra-backend/internal/pkg/jwt"
 	"rextra-backend/internal/pkg/response"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -17,7 +19,15 @@ const (
 	MESSAGE_API_IS_LOCKED       = "api is now locked"
 )
 
-func (m Middleware) Authenticate() gin.HandlerFunc {
+// Authenticate lets signed-in adults through. Users under 18, or who have not
+// given a birth date yet, get a 403 that says which.
+func (m Middleware) Authenticate() gin.HandlerFunc { return m.authenticate(true) }
+
+// AuthenticateAnyAge is Authenticate without the age limit. It is only for what
+// someone needs to give a birth date, sign out or delete the account.
+func (m Middleware) AuthenticateAnyAge() gin.HandlerFunc { return m.authenticate(false) }
+
+func (m Middleware) authenticate(adultsOnly bool) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		authHeader := ctx.GetHeader("Authorization")
 		if authHeader == "" {
@@ -52,8 +62,9 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 
 		// A token outlives its account by up to a week; a deleted user must not
 		// be able to write new rows with it.
-		if m.lookupRole != nil {
-			if _, err := m.lookupRole(ctx.Request.Context(), idToken["user_id"]); err != nil {
+		var user entity.User
+		if m.lookupUser != nil {
+			if user, err = m.lookupUser(ctx.Request.Context(), idToken["user_id"]); err != nil {
 				failure := myerror.DatabaseError(err)
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					failure = myerror.InvalidToken()
@@ -73,6 +84,17 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 			}
 			if !active {
 				response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken()).SendWithAbort(ctx)
+				return
+			}
+		}
+
+		if adultsOnly && m.lookupUser != nil && user.Role != entity.RoleAdmin && user.Role != entity.RoleExpert {
+			switch user.AgeAccess(time.Now()) {
+			case entity.AIBirthDateRequired:
+				response.NewFailed("birth date required", myerror.BirthDateRequired()).SendWithAbort(ctx)
+				return
+			case entity.AIAgeRestricted:
+				response.NewFailed("age restricted", myerror.AgeRestricted()).SendWithAbort(ctx)
 				return
 			}
 		}

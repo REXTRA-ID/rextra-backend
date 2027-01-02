@@ -2,7 +2,8 @@ package entity
 
 import "time"
 
-// AIMinAge is the age Google's Gemini API terms ask for (decided 30-12-2026).
+// AIMinAge is the age Google's Gemini API terms ask for (decided 30-12-2026). It
+// is also the age for using REXTRA at all (decided 02-01-2027).
 // REXTRA-AI has the same rule for Kenali Diri: app/core/age.py.
 const AIMinAge = 18
 

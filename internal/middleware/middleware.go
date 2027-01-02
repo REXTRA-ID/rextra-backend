@@ -11,10 +11,10 @@ import (
 type Middleware struct {
 	db *gorm.DB
 
-	// lookupRole returns the user's current role from the database, or
-	// gorm.ErrRecordNotFound once the account is deleted. It is a
+	// lookupUser returns the user's current role and birth date from the
+	// database, or gorm.ErrRecordNotFound once the account is deleted. It is a
 	// field so tests can replace it without a database.
-	lookupRole func(ctx context.Context, userID string) (string, error)
+	lookupUser func(ctx context.Context, userID string) (entity.User, error)
 
 	// lookupSession reports whether this login of the user has not ended.
 	lookupSession func(ctx context.Context, sessionID, userID string) (bool, error)
@@ -23,12 +23,10 @@ type Middleware struct {
 func New(db *gorm.DB) Middleware {
 	return Middleware{
 		db: db,
-		lookupRole: func(ctx context.Context, userID string) (string, error) {
+		lookupUser: func(ctx context.Context, userID string) (entity.User, error) {
 			var user entity.User
-			if err := db.WithContext(ctx).Select("role").Where("id = ?", userID).Take(&user).Error; err != nil {
-				return "", err
-			}
-			return string(user.Role), nil
+			err := db.WithContext(ctx).Select("role", "birth_date").Where("id = ?", userID).Take(&user).Error
+			return user, err
 		},
 		lookupSession: func(ctx context.Context, sessionID, userID string) (bool, error) {
 			var n int64

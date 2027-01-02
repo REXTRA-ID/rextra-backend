@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	dto_request "rextra-backend/internal/dto/request"
 	"rextra-backend/internal/entity"
+	myerror "rextra-backend/internal/pkg/error"
 )
 
 func TestSetBirthDateOnce(t *testing.T) {
@@ -49,13 +51,45 @@ func TestAMinorIsToldApart(t *testing.T) {
 	}
 }
 
-func TestMinimumAgeIs13(t *testing.T) {
-	now := time.Date(2027, 1, 2, 5, 0, 0, 0, time.UTC)
-	if _, err := parseBirthDate("2014-01-02", now); err != nil {
-		t.Errorf("13 today must be accepted: %v", err)
+// The real date is kept, so a second try with an older one changes nothing.
+func TestAMinorCannotTryAnotherDate(t *testing.T) {
+	s, users, id := studyService(entity.User{})
+	set := func(years int) error {
+		_, err := s.SetBirthDate(context.Background(), id, dto_request.SetBirthDateRequest{
+			BirthDate: time.Now().AddDate(-years, 0, -1).Format(time.DateOnly)})
+		return err
 	}
-	if _, err := parseBirthDate("2014-01-03", now); err == nil {
-		t.Error("13 tomorrow must be refused")
+	if err := set(16); err != nil {
+		t.Fatal(err)
+	}
+	err := set(20)
+	u := users[id]
+	if got := u.AgeAccess(time.Now()); err == nil || got != entity.AIAgeRestricted {
+		t.Fatalf("still restricted expected, got %v, error %v", got, err)
+	}
+}
+
+func TestBirthDateOfASmallChildIsATypo(t *testing.T) {
+	now := time.Date(2027, 1, 2, 5, 0, 0, 0, time.UTC)
+	if _, err := parseBirthDate("2022-01-02", now); err != nil {
+		t.Errorf("5 today: %v", err)
+	}
+	if _, err := parseBirthDate("2022-01-03", now); err == nil {
+		t.Error("4 years old must be refused")
+	}
+}
+
+func TestRegisterIsForAdults(t *testing.T) {
+	// A day's margin keeps the test right around midnight.
+	minor := time.Now().AddDate(-18, 0, 2).Format(time.DateOnly)
+	_, err := registerUser(dto_request.RegisterRequest{BirthDate: minor}, "h")
+	var e myerror.Error
+	if !errors.As(err, &e) || e.ErrorCode != myerror.Error_AgeRestricted || e.StatusCode != 403 {
+		t.Fatalf("%+v", err)
+	}
+	adult := time.Now().AddDate(-18, 0, -2).Format(time.DateOnly)
+	if _, err := registerUser(dto_request.RegisterRequest{BirthDate: adult}, "h"); err != nil {
+		t.Fatal(err)
 	}
 }
 

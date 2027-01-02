@@ -51,7 +51,8 @@ func setup(t *testing.T) fixture {
 
 func (f fixture) user(role entity.Role) entity.User {
 	f.t.Helper()
-	u := entity.User{ID: uuid.New(), Fullname: "Sari Uji", Email: uuid.NewString() + "@example.com", Password: "x", PhoneNumber: "081234", Role: role}
+	born := time.Date(2000, 1, 31, 0, 0, 0, 0, time.UTC)
+	u := entity.User{ID: uuid.New(), Fullname: "Sari Uji", Email: uuid.NewString() + "@example.com", Password: "x", PhoneNumber: "081234", Role: role, BirthDate: &born}
 	must(f.t, f.db.Create(&u).Error)
 	f.t.Cleanup(func() { f.db.Exec("DELETE FROM users WHERE id = ?", u.ID) })
 	return u

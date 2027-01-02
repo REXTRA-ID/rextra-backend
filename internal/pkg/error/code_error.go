@@ -4,13 +4,16 @@ type ErrorCode string
 
 const (
 	// 400
-	Error_InvalidRequest     ErrorCode = "E4000"
-	Error_InvalidCreds       ErrorCode = "E4001"
-	Error_InvalidToken       ErrorCode = "E4010"
-	Error_UserNotLogin       ErrorCode = "E4011"
-	Error_Unauthorized       ErrorCode = "E4030"
-	Error_APILocked          ErrorCode = "E4031"
-	Error_RoleNotAllowed     ErrorCode = "E4032"
+	Error_InvalidRequest ErrorCode = "E4000"
+	Error_InvalidCreds   ErrorCode = "E4001"
+	Error_InvalidToken   ErrorCode = "E4010"
+	Error_UserNotLogin   ErrorCode = "E4011"
+	Error_Unauthorized   ErrorCode = "E4030"
+	Error_APILocked      ErrorCode = "E4031"
+	Error_RoleNotAllowed ErrorCode = "E4032"
+	// The app opens its birth date screen on these two.
+	Error_BirthDateRequired  ErrorCode = "E4033"
+	Error_AgeRestricted      ErrorCode = "E4034"
 	Error_RouteNotFound      ErrorCode = "E4040"
 	Error_RecordNotFound     ErrorCode = "E4041"
 	Error_RecordAlreadyExist ErrorCode = "E4090"
@@ -36,6 +39,9 @@ var Message = map[ErrorCode]string{
 	Error_Unauthorized:   "You do not have permission to perform this action",
 	Error_APILocked:      "This API is temporarily locked. Please try again later",
 	Error_RoleNotAllowed: "Your role is not allowed to access this resource",
+	// Older apps have no screen for these and show the text as it is.
+	Error_BirthDateRequired: "Isi tanggal lahirmu dulu. Perbarui aplikasi REXTRA kalau isiannya belum muncul.",
+	Error_AgeRestricted:     "REXTRA untuk pengguna berusia 18 tahun ke atas.",
 
 	// 404
 	Error_RouteNotFound:  "Route not found",
@@ -61,9 +67,11 @@ var HttpStatuses = map[ErrorCode]int{
 	Error_UserNotLogin: 401,
 
 	// 403 Forbidden
-	Error_Unauthorized:   403,
-	Error_APILocked:      403,
-	Error_RoleNotAllowed: 403,
+	Error_Unauthorized:      403,
+	Error_APILocked:         403,
+	Error_RoleNotAllowed:    403,
+	Error_BirthDateRequired: 403,
+	Error_AgeRestricted:     403,
 
 	// 404 Not Found
 	Error_RouteNotFound:  404,

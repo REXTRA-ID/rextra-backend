@@ -9,9 +9,10 @@ import (
 type Role string
 
 const (
-	RoleAdmin Role = "ADMIN"
-	RoleUser  Role = "USER"
-	RoleClub  Role = "CLUB"
+	RoleAdmin  Role = "ADMIN"
+	RoleExpert Role = "EXPERT"
+	RoleUser   Role = "USER"
+	RoleClub   Role = "CLUB"
 )
 
 // What the user is studying as. Empty on accounts that were never asked.

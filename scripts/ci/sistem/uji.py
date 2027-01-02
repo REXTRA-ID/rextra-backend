@@ -8,6 +8,7 @@ diuji di sini hanya hal yang tidak terlihat dari tes tiap repo: image produksi,
 migrasi di database kosong, email, dan sambungan backend ke REXTRA-AI.
 """
 import base64
+import datetime
 import json
 import pathlib
 import re
@@ -138,7 +139,49 @@ def sign_up():
     check("token yang sudah keluar ditolak", s == 401, (s, r))
     s, r = call("GET", API + "/auth/me", token=data.get("access_token"))
     check("perangkat lain tetap masuk", s == 200, (s, r))
-    return new_password() or data.get("access_token")
+    token = new_password() or data.get("access_token")
+    adults_only(token)
+    return token
+
+
+def adults_only(token):
+    """Hanya pengguna 18 tahun ke atas. Akun Google masuk tanpa tanggal lahir,
+    jadi tiap permintaan diperiksa, bukan hanya formulir daftar."""
+    def born(years):
+        # Selisih sehari membuat hasilnya sama di zona waktu mana pun.
+        day = datetime.date.today() - datetime.timedelta(days=1)
+        return f"{day.year - years}-{day.month:02}-{min(day.day, 28):02}"
+
+    def code(reply):
+        return reply[0], reply[1].get("error_code") if isinstance(reply[1], dict) else reply[1]
+
+    reply = call("GET", API + "/my/membership", token=token)
+    check("tanpa tanggal lahir: fitur tertutup", code(reply) == (403, "E4033"), reply)
+    account = {"fullname": "Uji Umur", "email": "uji-umur@example.com", "password": PASSWORD, "phone_number": "081200000001"}
+    reply = call("POST", API + "/auth/register", {**account, "birth_date": born(17)})
+    check("daftar di bawah 18 tahun ditolak", code(reply) == (403, "E4034"), reply)
+
+    s, r = call("POST", API + "/auth/register", account)
+    sql("UPDATE users SET is_verified = true WHERE email = 'uji-umur@example.com'")
+    minor = (call("POST", API + "/auth/login", {"email": account["email"], "password": PASSWORD})[1].get("data") or {}).get("access_token")
+    s, r = call("PUT", API + "/auth/me/birth-date", {"birth_date": born(16)}, minor)
+    check("tanggal lahir asli tersimpan", s == 200 and r["data"]["personal_info"]["ai_access"] == "age_restricted", (s, r))
+    s, r = call("PUT", API + "/auth/me/birth-date", {"birth_date": born(20)}, minor)
+    check("tanggal lahir tidak bisa diganti", s == 409, (s, r))
+    reply = call("GET", API + "/my/membership", token=minor)
+    check("di bawah 18 tahun: fitur tertutup", code(reply) == (403, "E4034"), reply)
+    s, r = call("DELETE", API + "/push/device", {"token": "bukan-hp"}, minor)
+    check("di bawah 18 tahun: notifikasi HP bisa dilepas", s == 200, (s, r))
+    s, r = call("DELETE", API + "/auth/logout", token=minor)
+    check("di bawah 18 tahun: bisa keluar", s == 200, (s, r))
+    minor = (call("POST", API + "/auth/login", {"email": account["email"], "password": PASSWORD})[1].get("data") or {}).get("access_token")
+    s, r = call("DELETE", API + "/auth/me", {"confirm": "HAPUS"}, minor)
+    check("di bawah 18 tahun: bisa menghapus akun", s == 200, (s, r))
+
+    s, r = call("PUT", API + "/auth/me/birth-date", {"birth_date": born(18)}, token)
+    check("simpan tanggal lahir 18 tahun", s == 200, (s, r))
+    s, r = call("GET", API + "/my/membership", token=token)
+    check("18 tahun: fitur terbuka", s == 200, (s, r))
 
 
 def mail_link(path):

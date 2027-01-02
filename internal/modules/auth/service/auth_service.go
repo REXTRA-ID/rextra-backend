@@ -161,6 +161,9 @@ func registerUser(req dto_request.RegisterRequest, passwordHash string) (entity.
 	if err != nil {
 		return entity.User{}, myerror.InvalidRequest(err)
 	}
+	if born != nil && (&entity.User{BirthDate: born}).AgeAccess(time.Now()) != entity.AIAllowed {
+		return entity.User{}, myerror.AgeRestricted()
+	}
 	return entity.User{
 		Fullname:    req.Fullname,
 		Email:       req.Email,

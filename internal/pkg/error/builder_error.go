@@ -46,6 +46,14 @@ func RoleNotAllowed() Error {
 	return newError(Error_RoleNotAllowed, Message[Error_RoleNotAllowed], "")
 }
 
+func BirthDateRequired() Error {
+	return newError(Error_BirthDateRequired, Message[Error_BirthDateRequired], "")
+}
+
+func AgeRestricted() Error {
+	return newError(Error_AgeRestricted, Message[Error_AgeRestricted], "")
+}
+
 func UserNotLogin() Error {
 	return newError(Error_UserNotLogin, Message[Error_UserNotLogin], "")
 }

@@ -13,11 +13,12 @@ import (
 )
 
 const (
-	minUserAge = 13  // the minimum age in the terms of service
-	maxUserAge = 100 // older is a typo
+	minTypedAge = 5   // younger is a typo
+	maxTypedAge = 100 // older is a typo
 )
 
-// parseBirthDate returns nil for an empty value: older clients send none.
+// parseBirthDate returns nil for an empty value: older clients send none. It
+// does not apply the age limit, which is User.AgeAccess.
 func parseBirthDate(value string, now time.Time) (*time.Time, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -28,14 +29,15 @@ func parseBirthDate(value string, now time.Time) (*time.Time, error) {
 		return nil, errors.New("birth_date: must be YYYY-MM-DD")
 	}
 	today := entity.Today(now)
-	if born.After(today.AddDate(-minUserAge, 0, 0)) || born.Before(today.AddDate(-maxUserAge, 0, 0)) {
-		return nil, errors.New("birth_date: age must be 13 to 100")
+	if born.After(today.AddDate(-minTypedAge, 0, 0)) || born.Before(today.AddDate(-maxTypedAge, 0, 0)) {
+		return nil, errors.New("birth_date: age must be 5 to 100")
 	}
 	return &born, nil
 }
 
-// SetBirthDate saves the birth date once. It decides access to AI features, so
-// a user cannot move it later; support corrects a wrong date.
+// SetBirthDate saves the birth date once. It decides who may use REXTRA, so a
+// user cannot move it later; support corrects a wrong date. A date under 18 is
+// saved too: refusing it would only invite a second try with an older one.
 func (s *authService) SetBirthDate(ctx context.Context, userId string, req dto_request.SetBirthDateRequest) (dto_response.GetMe, error) {
 	born, err := parseBirthDate(req.BirthDate, time.Now())
 	if err != nil {

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"rextra-backend/internal/entity"
 	myjwt "rextra-backend/internal/pkg/jwt"
 
 	"github.com/gin-gonic/gin"
@@ -18,12 +20,12 @@ import (
 // the database role lookup replaced by the given map of user id -> role.
 func adminServer(roles map[string]string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	m := Middleware{lookupRole: func(_ context.Context, id string) (string, error) {
+	m := Middleware{lookupUser: func(_ context.Context, id string) (entity.User, error) {
 		role, ok := roles[id]
 		if !ok {
-			return "", gorm.ErrRecordNotFound
+			return entity.User{}, gorm.ErrRecordNotFound
 		}
-		return role, nil
+		return entity.User{Role: entity.Role(role)}, nil
 	}}
 
 	r := gin.New()
@@ -121,7 +123,9 @@ func TestDeletedAccountsTokenIsRefused(t *testing.T) {
 		"deleted":       {gorm.ErrRecordNotFound, http.StatusUnauthorized},
 		"database down": {errors.New("down"), http.StatusInternalServerError},
 	} {
-		m := Middleware{lookupRole: func(context.Context, string) (string, error) { return "USER", tc.err }}
+		m := Middleware{lookupUser: func(context.Context, string) (entity.User, error) {
+			return entity.User{Role: entity.RoleUser, BirthDate: bornYearsAgo(20)}, tc.err
+		}}
 		r := gin.New()
 		r.GET("/x", m.Authenticate(), func(c *gin.Context) { c.Status(http.StatusOK) })
 		req := httptest.NewRequest(http.MethodGet, "/x", nil)
@@ -166,6 +170,54 @@ func TestAuthenticateChecksTheSession(t *testing.T) {
 		r.ServeHTTP(w, req)
 		if w.Code != tc.want {
 			t.Errorf("%s: got %d, want %d", name, w.Code, tc.want)
+		}
+	}
+}
+
+func bornYearsAgo(years int) *time.Time {
+	born := entity.Today(time.Now()).AddDate(-years, 0, -1)
+	return &born
+}
+
+func TestOnlyAdultsPass(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	gin.SetMode(gin.TestMode)
+	for name, tc := range map[string]struct {
+		role entity.Role
+		born *time.Time
+		want int
+		code string
+	}{
+		"adult":             {entity.RoleUser, bornYearsAgo(18), 200, ""},
+		"minor":             {entity.RoleUser, bornYearsAgo(17), 403, "E4034"},
+		"no birth date":     {entity.RoleUser, nil, 403, "E4033"},
+		"club, no date":     {entity.RoleClub, nil, 403, "E4033"},
+		"admin, no date":    {entity.RoleAdmin, nil, 200, ""},
+		"expert, no date":   {entity.RoleExpert, nil, 200, ""},
+		"no role, no date":  {"", nil, 403, "E4033"},
+		"admin, minor date": {entity.RoleAdmin, bornYearsAgo(17), 200, ""},
+	} {
+		m := Middleware{lookupUser: func(context.Context, string) (entity.User, error) {
+			return entity.User{Role: tc.role, BirthDate: tc.born}, nil
+		}}
+		r := gin.New()
+		ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+		r.GET("/x", m.Authenticate(), ok)
+		r.GET("/own", m.AuthenticateAnyAge(), ok)
+		get := func(path string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			// The token's own role must not open the gate.
+			req.Header.Set("Authorization", "Bearer "+token(t, map[string]string{
+				"user_id": "u", "role": "ADMIN", myjwt.ClaimPurpose: myjwt.PurposeAccess}))
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			return w
+		}
+		if w := get("/x"); w.Code != tc.want || !strings.Contains(w.Body.String(), tc.code) {
+			t.Errorf("%s: %d %s, want %d %s", name, w.Code, w.Body, tc.want, tc.code)
+		}
+		if w := get("/own"); w.Code != 200 {
+			t.Errorf("%s: own account: %d", name, w.Code)
 		}
 	}
 }

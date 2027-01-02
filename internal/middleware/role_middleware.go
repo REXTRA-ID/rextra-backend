@@ -22,7 +22,7 @@ func (m Middleware) OnlyAllow(roles ...string) gin.HandlerFunc {
 			return
 		}
 
-		role, err := m.lookupRole(ctx.Request.Context(), userID)
+		user, err := m.lookupUser(ctx.Request.Context(), userID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.InvalidToken()).SendWithAbort(ctx)
@@ -32,6 +32,7 @@ func (m Middleware) OnlyAllow(roles ...string) gin.HandlerFunc {
 			return
 		}
 
+		role := string(user.Role)
 		for _, allowed := range roles {
 			if role == allowed {
 				ctx.Set("role", role)

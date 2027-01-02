@@ -20,11 +20,11 @@ func ServeAuth(app *gin.Engine, authcontroller controller.AuthController, middle
 		routes.POST("/forget", authcontroller.ForgetPassword)
 		routes.GET("/reset", authcontroller.ResetPage)
 		routes.POST("/change", authcontroller.ChangePassword)
-		routes.GET("/me", middleware.Authenticate(), authcontroller.Me)
+		routes.GET("/me", middleware.AuthenticateAnyAge(), authcontroller.Me)
 		routes.PUT("/me/study", middleware.Authenticate(), authcontroller.UpdateStudy)
-		routes.PUT("/me/birth-date", middleware.Authenticate(), authcontroller.SetBirthDate)
+		routes.PUT("/me/birth-date", middleware.AuthenticateAnyAge(), authcontroller.SetBirthDate)
 		routes.PUT("/me/ai-consent", middleware.Authenticate(), authcontroller.SetAIConsent)
-		routes.DELETE("/logout", middleware.Authenticate(), authcontroller.Logout)
+		routes.DELETE("/logout", middleware.AuthenticateAnyAge(), authcontroller.Logout)
 
 		routes.POST("/google", authcontroller.LoginWithGoogle)
 	}
